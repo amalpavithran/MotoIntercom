@@ -49,12 +49,28 @@ class Router(private val topology: Topology, private val out: Output) {
     /** Select the forwarding tree at the source so relays use the same plan. */
     fun sendLocalAudio(session: Int, counter: Int, flags: Int, payload: ByteArray) {
         val parents = sourceTree()
-        val route = if (topology.readyForTree() && parents.size <= FrameCodec.MAX_NEIGHBORS) parents else emptyMap()
-        val targets = topology.localNeighbors.filter { route.isEmpty() || route[it] == selfId }
-        recordPath(selfId, counter, selfId, targets, false)
-        if (targets.isEmpty()) return
-        val content = FrameCodec.encodeBody(Frame.Audio(selfId, session, counter, flags, 0, payload, route))
-        for (peer in targets) out.send(peer, content, true)
+        val repair = !topology.readyForTree() || parents.size > FrameCodec.MAX_NEIGHBORS
+        val targets = topology.localNeighbors.filter { repair || parents[it] == selfId }
+        recordPath(selfId, counter, selfId, targets, repair)
+        val voiceFlags = if (repair) flags or Frame.Audio.REPAIR else flags
+        for (peer in targets) {
+            val branch = if (repair) emptyMap() else branchFor(peer, parents)
+            val frame = Frame.Audio(selfId, session, counter, voiceFlags, 0, payload, branch)
+            out.send(peer, FrameCodec.encodeBody(frame), true)
+        }
+    }
+
+    // Include only this destination's descendants. A direct leaf needs no node IDs in its voice header.
+    private fun branchFor(peer: Int, parents: Map<Int, Int>): Map<Int, Int> {
+        return parents.filter { (child, parent) ->
+            if (child == peer) return@filter false
+            var ancestor = parent
+            repeat(parents.size) {
+                if (ancestor == peer) return@filter true
+                ancestor = parents[ancestor] ?: return@filter false
+            }
+            false
+        }
     }
 
     fun onAudio(from: Int, f: Frame.Audio) {
@@ -69,7 +85,7 @@ class Router(private val topology: Topology, private val out: Output) {
 
         val neighbors = topology.localNeighbors
         val children = f.parents.filterValues { it == selfId }.keys
-        val repair = f.parents.isEmpty() || children.any { it !in neighbors }
+        val repair = f.flags and Frame.Audio.REPAIR != 0 || children.any { it !in neighbors }
         if (repair) {
             // A repair can cross nodes that already played the frame. Each node repairs it at most once.
             val window = repairs[f.origin]?.takeIf { it.session == f.session }
@@ -80,9 +96,10 @@ class Router(private val topology: Topology, private val out: Output) {
         }
         val targets = neighbors.filter { it != from && it != f.origin && (repair || it in children) }
         recordPath(f.origin, f.counter, from, targets, repair)
-        if (targets.isEmpty()) return
-        val content = FrameCodec.encodeBody(f.nextHop(if (repair) emptyMap() else f.parents))
-        for (peer in targets) out.send(peer, content, true)
+        for (peer in targets) {
+            val branch = if (repair) emptyMap() else branchFor(peer, f.parents)
+            out.send(peer, FrameCodec.encodeBody(f.nextHop(branch, repair)), true)
+        }
         forwarded += targets.size
     }
 

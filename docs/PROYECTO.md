@@ -126,7 +126,7 @@ Un Hello copiado por alguien de fuera no pasa del paso 2.
 |---|---|
 | 1 Hello | `u8 protocolo, u32 nodo, u32 advId, 16 B nonce, 16 B MAC` (en claro) |
 | 6 Ready | — (primera trama cifrada) |
-| 2 Audio | `u32 origen, u32 sesión, u32 contador, u8 flags (1 START, 2 END), u8 saltos, u8 n, n × (u32 hijo, u32 padre), paquete Opus` |
+| 2 Audio | `u32 origen, u32 sesión, u32 contador, u8 flags (1 START, 2 END, 4 REPAIR), u8 saltos, u8 n, n × (u32 hijo, u32 padre), paquete Opus` |
 | 3 LinkState | `u32 origen, u16 versión, u8 saltos, u8 len + nombre, u16 latencia del micro (ms), u8 n, n × (u32 vecino, u8 coste)` |
 | 4 Ping / 5 Pong | `u32 tiempo` (RTT por enlace) |
 
@@ -142,7 +142,7 @@ Un Hello copiado por alguien de fuera no pasa del paso 2.
   - RTT por encima de 150 ms: +2.
   - Histéresis: el coste anunciado solo cambia si el nuevo se repite 3 veces seguidas.
   - El coste de un enlace es el peor de lo que anuncien sus dos extremos.
-- El emisor calcula su árbol de menor coste (Dijkstra) y lo incluye en la trama de voz. Cada relevo sigue ese árbol.
+- El emisor calcula su árbol de menor coste (Dijkstra) y adjunta solo la rama necesaria para el destinatario de cada trama de voz. Cada relevo sigue esa rama.
 - Si falta información inicial o se pierde un enlace necesario para el árbol del emisor, la trama se reenvía a los vecinos disponibles, con un máximo de una reparación por nodo.
 - Duplicados: ventana de contadores por origen y sesión. Una sesión nueva (el emisor se ha reconectado) empieza ventana y cola de reproducción.
 - Límite de 8 saltos.

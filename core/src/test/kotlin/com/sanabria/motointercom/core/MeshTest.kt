@@ -42,6 +42,7 @@ class MeshTest {
 
         /** Saltos que ha dado la voz: (de, a). */
         val audioPath = mutableListOf<Pair<Int, Int>>()
+        val voiceRoutes = mutableListOf<Map<Int, Int>>()
 
         fun neighbors(id: Int) = links.filter { it.first == id }.map { it.second }
 
@@ -68,6 +69,7 @@ class MeshTest {
                 when (val f = FrameCodec.decodeBody(content)) {
                     is Frame.Audio -> {
                         audioPath += from to to
+                        voiceRoutes += f.parents
                         r.onAudio(from, f)
                     }
                     is Frame.LinkState -> r.onLinkState(from, f, now)
@@ -106,6 +108,7 @@ class MeshTest {
         sim.talk(3)
         sim.assertEveryoneHeardOnce(3)
         assertEquals(3, sim.audioSends)
+        assertTrue(sim.voiceRoutes.all { it.isEmpty() })
     }
 
     @Test

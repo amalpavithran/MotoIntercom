@@ -31,7 +31,8 @@ sealed class Frame {
         val payload: ByteArray,
         val parents: Map<Int, Int> = emptyMap(),
     ) : Frame() {
-        fun nextHop(route: Map<Int, Int> = parents) = Audio(origin, session, counter, flags, hops + 1, payload, route)
+        fun nextHop(route: Map<Int, Int>, repair: Boolean) =
+            Audio(origin, session, counter, if (repair) flags or REPAIR else flags, hops + 1, payload, route)
 
         companion object {
             /** Primera trama de una ráfaga de voz. */
@@ -39,6 +40,9 @@ sealed class Frame {
 
             /** Última trama de una ráfaga: el receptor deja de reproducir sin esperar al tiempo de espera. */
             const val END = 0x02
+
+            /** Relay over available links when part of the source tree is unavailable. */
+            const val REPAIR = 0x04
         }
     }
 

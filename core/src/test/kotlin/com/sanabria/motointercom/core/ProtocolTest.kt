@@ -41,13 +41,16 @@ class ProtocolTest {
         val ls = Frame.LinkState(7, 65535, 3, "Ñandú", 120, listOf(Neighbor(1, 4), Neighbor(2, 255), Neighbor(-3, 9)))
         assertEquals(ls, roundTrip(ls))
 
-        val a = assertIs<Frame.Audio>(roundTrip(Frame.Audio(-9, 77, -2, Frame.Audio.START, 2, byteArrayOf(1, 2, 3))))
+        val parents = mapOf(12 to 11, 13 to 12)
+        val audio = Frame.Audio(-9, 77, -2, Frame.Audio.START, 2, byteArrayOf(1, 2, 3), parents)
+        val a = assertIs<Frame.Audio>(roundTrip(audio))
         assertEquals(-9, a.origin)
         assertEquals(77, a.session)
         assertEquals(-2, a.counter)
         assertEquals(Frame.Audio.START, a.flags)
         assertEquals(2, a.hops)
         assertContentEquals(byteArrayOf(1, 2, 3), a.payload)
+        assertEquals(parents, a.parents)
     }
 
     @Test
