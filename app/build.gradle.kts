@@ -6,14 +6,15 @@ plugins {
 android {
     namespace = "com.sanabria.motointercom"
     compileSdk = 37
+    ndkVersion = "28.2.13676358"
 
     defaultConfig {
-        applicationId = "com.sanabria.motointercom"
+        applicationId = "com.amalpavithran.motointercom"
         // 29: canales L2CAP de BLE (listenUsingInsecureL2capChannel / createInsecureL2capChannel)
         minSdk = 29
         targetSdk = 37
-        versionCode = 2
-        versionName = "0.2.0"
+        versionCode = 3
+        versionName = "0.3.0"
 
         ndk {
             // Móviles reales y el emulador

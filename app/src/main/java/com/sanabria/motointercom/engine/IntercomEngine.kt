@@ -51,6 +51,8 @@ data class NodeUi(
     val targetMs: Int,
     val lost: Long,
     val late: Long,
+    val received: Long,
+    val underruns: Long,
     /**
      * Retardo boca-oreja estimado: micro del otro + trama + red + cola de reproducción + salida de este móvil;
      * null si no hay camino.
@@ -529,6 +531,14 @@ class IntercomEngine(private val context: Context) : LinkTransport.Listener, Rou
         synchronized(volumeLock) { if (volumeOutputs.pollButtons(volumeLink)) applyVolumesLocked() }
         groupChimes(nodes)
         if (now - lastPublish >= PUBLISH_MS) publish(now, nodes, names)
+        if (announce) synchronized(lock) {
+            val topo = topology ?: return@synchronized
+            val current = router ?: return@synchronized
+            Diagnostics.sample(
+                topo.selfId, _state.value, current.forwarded, current.duplicates,
+                current.sourceTree(), current.voicePaths(),
+            )
+        }
     }
 
     /** Calidad de voz adaptativa: con lo que todos los enlaces enviaron y descartaron desde el último anuncio. */
@@ -594,6 +604,8 @@ class IntercomEngine(private val context: Context) : LinkTransport.Listener, Rou
                     targetMs = target,
                     lost = st?.jb?.lost ?: 0,
                     late = st?.jb?.late ?: 0,
+                    received = st?.jb?.received ?: 0,
+                    underruns = st?.jb?.underruns ?: 0,
                     latencyMs = net?.let {
                         // Su micro (o el nuestro como referencia) + trama + red + cola + nuestra salida
                         (n.inputLatencyMs ?: inLatency ?: 0) + VoiceFormat.FRAME_MS + it +

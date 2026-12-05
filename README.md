@@ -1,12 +1,6 @@
-<!--
-  TODO before going public:
-  - Publish a first release so the "download" badge and the APK link work.
-  - Check the Play Store link (the application id is com.sanabria.motointercom) once the app is published.
--->
-
 <div align="center">
 
-# MotoIntercom
+# MotoIntercom Relay
 
 ### A motorbike intercom made of your phones. No signal, no servers, any helmet.
 
@@ -17,15 +11,14 @@ Each rider keeps the helmet paired to their phone as usual, and the phones talk 
 [![Bluetooth LE](https://img.shields.io/badge/Bluetooth-LE%20L2CAP-0082FC?logo=bluetooth&logoColor=white)](#how-it-works)
 [![License: GPLv3](https://img.shields.io/badge/license-GPLv3-blue)](LICENSE)
 [![Ko-fi](https://img.shields.io/badge/Ko--fi-Support%20the%20project-FF5E5B?logo=kofi&logoColor=white)](https://ko-fi.com/Eduzyrtin)
-[![No internet permission](https://img.shields.io/badge/Internet%20permission-none-C6F28E)](#privacy)
 [![9 languages](https://img.shields.io/badge/languages-9-8E6FD8)](#features)
-[![Latest release](https://img.shields.io/github/v/release/Eduzyrtin/MotoIntercom?color=C6F28E&label=download)](https://github.com/Eduzyrtin/MotoIntercom/releases/latest)
+[![Latest release](https://img.shields.io/github/v/release/amalpavithran/MotoIntercom?color=C6F28E&label=download)](https://github.com/amalpavithran/MotoIntercom/releases/latest)
 
 <img src="docs/media/hero.gif" alt="Two phones connecting by Bluetooth and a group talking over a mesh" width="300">
 
-**[Get it on Google Play](https://play.google.com/store/apps/details?id=com.sanabria.motointercom)** · **[Download the APK](https://github.com/Eduzyrtin/MotoIntercom/releases/latest)** · [Getting started](#getting-started) · [How it works](#how-it-works) · [Helmets and audio modes](#helmets-and-audio-modes) · [FAQ](#faq)
+**[Download the APK](https://github.com/amalpavithran/MotoIntercom/releases/latest)** · [Getting started](#getting-started) · [How it works](#how-it-works) · [Helmets and audio modes](#helmets-and-audio-modes) · [FAQ](#faq)
 
-> **Free, on Google Play and GitHub.** MotoIntercom is completely free. Install it from **[Google Play](https://play.google.com/store/apps/details?id=com.sanabria.motointercom)** for automatic updates, or download the APK from **[GitHub Releases](https://github.com/Eduzyrtin/MotoIntercom/releases/latest)**. Same app either way.
+> Relay is a fork of [Eduzyrtin’s MotoIntercom](https://github.com/Eduzyrtin/MotoIntercom) with updated voice forwarding and optional mesh diagnostics.
 
 </div>
 
@@ -39,7 +32,7 @@ MotoIntercom takes a different route. **Your phone is the intercom.** It talks t
 
 It is a light "Discord over Bluetooth" with automatic reconnection. It does not try to beat the kilometres of a dedicated mesh radio: the realistic range of one link is **30 to 100 m**, and the relay mesh chains hops for groups that stretch out in a line.
 
-And it has **no internet access at all**. It doesn't even request Android's internet permission, so the system won't let it connect to anything: your voice never leaves the group.
+Voice stays on the Bluetooth mesh. This fork uses internet access for the optional diagnostics upload you initiate.
 
 <table>
   <tr>
@@ -102,7 +95,7 @@ The full design, the protocol and the roadmap are in [`docs/PROYECTO.md`](docs/P
 - Every rider needs the app.
 
 ### 1 · Install
-Get it from **[Google Play](https://play.google.com/store/apps/details?id=com.sanabria.motointercom)**, or download the latest `MotoIntercom-*.apk` from **[Releases](https://github.com/Eduzyrtin/MotoIntercom/releases/latest)** and open it. For the APK, Android will ask you to allow installs from your browser or file manager; allow it. Only install an APK from this repository's Releases page.
+Download the Relay APK from **[Releases](https://github.com/amalpavithran/MotoIntercom/releases/latest)** and open it. Android may ask you to allow installs from your browser or file manager.
 
 ### 2 · Allow the permissions
 The app asks for **Bluetooth**, **microphone** and **notifications**. It needs them to find the other phones, to listen to you and to show the notification that keeps it alive with the screen off.
@@ -131,7 +124,7 @@ With **LE Audio** (LC3) the helmet has mic and good music at once, and the app t
 
 ## Privacy
 
-- MotoIntercom **does not have the Internet permission**. Android itself prevents it from sending anything anywhere. No analytics, no ads, no accounts.
+- Voice uses Bluetooth. The optional **Send diagnostics** button uploads a report only after you paste a support URL and press Send. No analytics, ads, or accounts.
 - **Nothing is recorded.** Voice goes from your microphone, encrypted, straight to the phones in your group, and it is played and discarded.
 - The **microphone** is used only while you are connected. The **Bluetooth** permissions find and connect to the other phones. **Notifications** keep the connection alive and let you mute from the shade.
 - The helmet you choose is linked as a companion device only so that Android lets the app start the intercom in the background when the helmet turns on, without opening the app.
@@ -159,7 +152,7 @@ Realistically **30 to 100 m** between two phones (in a pocket or on a mount). Th
 <details>
 <summary><b>Does it need mobile coverage or a server?</b></summary>
 
-No. It is pure Bluetooth between phones, and the app has no internet permission.
+Voice and group discovery work over Bluetooth without internet. Manual diagnostics uploads need an HTTPS connection.
 </details>
 
 <details>
@@ -186,6 +179,14 @@ It keeps a Bluetooth link, the mic and the audio running, so it uses power, like
 Ideas are welcome: [open an issue](https://github.com/Eduzyrtin/MotoIntercom/issues) so they don't get lost. The roadmap is at the end of [`docs/PROYECTO.md`](docs/PROYECTO.md).
 </details>
 
+## Diagnostics and compatibility
+
+MotoIntercom Relay has its own Android app ID and uses mesh protocol 4. Every rider in a Relay group needs the Relay build. The original app can remain installed alongside it.
+
+After a problem, remember the approximate point in your ride and use **Send diagnostics** from the main screen while the app is still running. Paste the full HTTPS upload link provided by the receiver operator. Reports contain a bounded recent history of link timings, drop reasons, mesh routes and counters with pseudonymous node identifiers. Reports exclude voice, rider names, Bluetooth addresses and group keys. Each successful upload displays a report ID.
+
+To receive reports on a server with Python 3 and Cloudflare Tunnel installed, run `bash scripts/start-diagnostics-tunnel.sh`. Share the printed URL privately. Reports are written to `.artifacts/diagnostics/` with owner-only file permissions. Stop the command when finished receiving reports.
+
 ## Found a bug? Have an idea?
 
 Please open an **[issue](https://github.com/Eduzyrtin/MotoIntercom/issues)** with your phone and helmet models, the Android version, the audio mode and what happened. A screenshot of the **diagnostics** screen helps a lot, and so does sharing your helmet test results (**Settings → Tested helmets → Share results**), which are used to grow the app's list of helmets.
@@ -193,7 +194,7 @@ Please open an **[issue](https://github.com/Eduzyrtin/MotoIntercom/issues)** wit
 ## Building from source
 
 ```bash
-git clone https://github.com/Eduzyrtin/MotoIntercom.git
+git clone https://github.com/amalpavithran/MotoIntercom.git
 ```
 
 Open the folder in **Android Studio** (it installs the NDK and CMake that it asks for) and run the `debug` variant, or from a terminal:
@@ -203,7 +204,7 @@ Open the folder in **Android Studio** (it installs the NDK and CMake that it ask
 ./gradlew :core:test
 ```
 
-The app is written in **Kotlin** with **Jetpack Compose**. The `:core` module (protocol, mesh, crypto, jitter buffer, mixer) is pure Kotlin with no Android dependency, and **Opus 1.5.2** lives in `third_party/opus` and is built with the NDK. The package is `com.sanabria.motointercom`.
+The app is written in **Kotlin** with **Jetpack Compose**. The `:core` module (protocol, mesh, crypto, jitter buffer, mixer) is pure Kotlin with no Android dependency, and **Opus 1.5.2** lives in `third_party/opus` and is built with the NDK. The Android application ID is `com.amalpavithran.motointercom`.
 
 ## Support the project
 

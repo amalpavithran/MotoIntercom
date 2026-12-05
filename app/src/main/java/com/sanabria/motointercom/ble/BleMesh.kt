@@ -78,6 +78,9 @@ class BleMesh(
         val sentFrames: Long,
         val dropped: Long,
         val queued: Int,
+        val backlogMs: Int,
+        val expiredAudio: Long,
+        val pacedAudio: Long,
     )
 
     data class Snapshot(
@@ -184,7 +187,7 @@ class BleMesh(
             links.filter { it.ready }.map {
                 LinkInfo(
                     it.peer, it.initiator, it.gatt.rssi, it.gatt.txPhy, it.gatt.rxPhy, it.rttMs,
-                    it.txBytes, it.rxBytes, it.sentAudio, it.dropped, it.queued,
+                    it.txBytes, it.rxBytes, it.sentAudio, it.dropped, it.queued, it.backlogMs, it.expiredAudio, it.pacedAudio,
                 )
             } to seen.size
         }
@@ -347,7 +350,7 @@ class BleMesh(
             missing = linked.isEmpty() || (linked.size < policy.maxLinks &&
                 seen.any { (id, s) -> id !in linked && now - s.lastSeen < LinkPolicy.SEEN_TIMEOUT_MS })
         }
-        toClose.forEach { it.close() }
+        toClose.forEach { it.close(if (it.ready) "receive_timeout" else "handshake_timeout") }
         toConnect.forEach { (id, s) -> connect(id, s.device, s.psm, s.rssi) }
         if (tickCount % (PING_MS / TICK_MS) == 0L) open.forEach { it.ping() }
         if (tickCount % (RSSI_MS / TICK_MS) == 0L) open.forEach { it.gatt.gatt?.readRemoteRssi() }
@@ -509,7 +512,7 @@ class BleMesh(
         }
 
         /** Servicio de la app: lo que se busca al escanear. */
-        val SERVICE: ParcelUuid = ParcelUuid(UUID.fromString("6d6f746f-6963-4f6d-a001-000000000001"))
+        val SERVICE: ParcelUuid = ParcelUuid(UUID.fromString("6d6f746f-6963-4f6d-a001-000000000004"))
 
         const val TICK_MS = 250L
         const val PING_MS = 500L

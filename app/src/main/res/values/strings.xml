@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name" translatable="false">MotoIntercom</string>
+    <string name="app_name" translatable="false">MotoIntercom Relay</string>
 
     <string name="section_connection">Connection</string>
     <string name="field_name">Your name</string>
@@ -225,4 +225,11 @@
     <string name="no_mic_classic">Your helmet has no LE Audio: you hear the others with your music intact, but its mic only works in Hands-free (Settings → Audio), which drops the music to call quality.</string>
     <string name="le_audio_on">LE Audio: helmet mic and music in good quality at the same time.</string>
     <string name="notif_listen_only">listening only</string>
+    <string name="send_diagnostics">Send diagnostics</string>
+    <string name="diagnostics_description">Send recent mesh statistics to your support link. The report contains no voice recordings, rider names, or group keys.</string>
+    <string name="diagnostics_link">HTTPS upload link</string>
+    <string name="diagnostics_invalid_link">Paste the full HTTPS upload link.</string>
+    <string name="diagnostics_sending">Sending…</string>
+    <string name="diagnostics_failed">Could not send. Check that the upload link is active and try again.</string>
+    <string name="diagnostics_sent">Report sent. ID %1$s</string>
 </resources>

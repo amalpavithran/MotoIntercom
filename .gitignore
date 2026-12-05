@@ -34,3 +34,5 @@ native-debug-symbols.zip
 
 # Valores locales de prueba
 /test-defaults.properties
+
+/.tools/

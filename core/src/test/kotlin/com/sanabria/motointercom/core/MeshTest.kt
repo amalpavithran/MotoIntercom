@@ -156,6 +156,33 @@ class MeshTest {
     }
 
     @Test
+    fun sourceTreeControlsForwardingWhileRelayHasOldCosts() {
+        val sim = Sim(listOf(1, 2, 3), listOf(1 to 2, 2 to 3, 1 to 3))
+        sim.converge()
+
+        // Only the speaker sees the expensive direct link. The relay still expects direct delivery.
+        sim.nodes.getValue(1).topology.setLocalNeighbors(mapOf(2 to 6, 3 to 30))
+        assertEquals(1, sim.nodes.getValue(2).topology.tree(1)?.get(3))
+        sim.talk(1)
+
+        sim.assertEveryoneHeardOnce(1)
+        assertEquals(listOf(1 to 2, 2 to 3), sim.audioPath)
+    }
+
+    @Test
+    fun missingTreeChildTriggersRepairWithoutDuplicatePlayback() {
+        val sim = Sim(listOf(1, 2, 3, 4), listOf(1 to 2, 2 to 3, 2 to 4, 3 to 4))
+        sim.converge()
+        // The source still expects 2 to reach 3 directly, but 2 has already lost that link.
+        sim.nodes.getValue(2).topology.setLocalNeighbors(mapOf(1 to 6, 4 to 6))
+        sim.talk(1)
+
+        sim.assertEveryoneHeardOnce(1)
+        assertTrue(4 to 3 in sim.audioPath)
+        assertTrue(2 to 3 !in sim.audioPath)
+    }
+
+    @Test
     fun linkCostIsTheWorseOfBothEnds() {
         // 1 ve bien a 3, pero 3 ve mal a 1: cuenta lo peor, y la voz va por 2
         val sim = Sim(listOf(1, 2, 3), listOf(1 to 2, 2 to 3, 1 to 3), mapOf((1 to 2) to 4, (2 to 3) to 4))

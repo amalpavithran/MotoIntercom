@@ -2,6 +2,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
+    <uses-permission android:name="android.permission.INTERNET" />
+
     <uses-feature android:name="android.hardware.bluetooth_le" android:required="true" />
     <uses-feature android:name="android.hardware.microphone" android:required="true" />
     <!-- Asociar el casco como dispositivo complementario: deja que la app se abra sola cuando el casco se conecta -->
@@ -53,12 +55,12 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-            <!-- Invitaciones a un grupo: motointercom://join?v=1&n=...&k=... -->
+            <!-- Invitaciones a un grupo: motointercom-relay://join?v=1&n=...&k=... -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="motointercom" android:host="join" />
+                <data android:scheme="motointercom-relay" android:host="join" />
             </intent-filter>
         </activity>
 

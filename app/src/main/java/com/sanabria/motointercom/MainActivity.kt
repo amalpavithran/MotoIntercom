@@ -48,7 +48,7 @@ class MainActivity : ComponentActivity() {
     private val vm: IntercomViewModel by viewModels()
     private var permissionsDenied by mutableStateOf(false)
 
-    /** Invitación pendiente de confirmar (de un QR, del portapapeles o de un enlace motointercom://). */
+    /** Invitación pendiente de confirmar (de un QR, del portapapeles o de un enlace motointercom-relay://). */
     private var pendingInvite by mutableStateOf<Group?>(null)
 
     private var afterPermissions: (() -> Unit)? = null

@@ -94,7 +94,7 @@ class BleLink(
     }
 
     /** [bytes] es una trama ya lista (Hello en claro) o un contenido que hay que cifrar al enviarlo. */
-    private class Item(val bytes: ByteArray, val audio: Boolean, val raw: Boolean)
+    private class Item(val bytes: ByteArray, val audio: Boolean, val raw: Boolean, val queuedAt: Long = 0)
 
     val createdAt = clock()
 
@@ -116,6 +116,12 @@ class BleLink(
     @Volatile var rxBytes = 0L
         private set
     @Volatile var dropped = 0L
+        private set
+
+    @Volatile var expiredAudio = 0L
+        private set
+
+    @Volatile var pacedAudio = 0L
         private set
 
     /** Tramas de voz que han salido de verdad (no descartadas). */
@@ -154,13 +160,7 @@ class BleLink(
     /** Contenido (tipo + cuerpo) para este enlace; se cifra al enviarlo. */
     fun send(content: ByteArray, audio: Boolean) {
         if (!ready) return
-        // Con el canal atascado, más voz solo alarga el retardo (el socket no avisa: escribe en una cola enorme). Se
-        // descarta y cuenta como descarte, para que la calidad adaptativa baje
-        if (audio && backlogMs > MAX_BACKLOG_MS) {
-            lock.withLock { dropped++ }
-            return
-        }
-        enqueue(Item(content, audio, raw = false))
+        enqueue(Item(content, audio, raw = false, queuedAt = clock()))
     }
 
     /** Un solo ping a la vez: si el enlace se atasca no se apilan, y la edad del pendiente mide el atasco. */
@@ -171,8 +171,9 @@ class BleLink(
         send(FrameCodec.encodeBody(Frame.Ping(now.toInt())), audio = false)
     }
 
-    fun close() {
+    fun close(reason: String = "local") {
         if (!closed.compareAndSet(false, true)) return
+        com.sanabria.motointercom.engine.Diagnostics.linkClosed(peer, reason, dropped, expiredAudio, pacedAudio)
         lock.withLock { notEmpty.signalAll() }
         runCatching { socket.close() }
         gatt.close()
@@ -217,7 +218,7 @@ class BleLink(
         } catch (_: Exception) {
             // Enlace caído o trama corrupta: se cierra igual
         } finally {
-            close()
+            close("socket_read")
         }
     }
 
@@ -245,7 +246,7 @@ class BleLink(
                 }
                 else -> events.onFrame(this, f)
             }
-            is LinkSession.Event.Failed -> close()
+            is LinkSession.Event.Failed -> close("session_rejected")
             null -> Unit
         }
     }
@@ -253,11 +254,28 @@ class BleLink(
     private fun writeLoop() {
         try {
             val out = socket.outputStream
+            var lastAudioWrite = 0L
             while (true) {
                 val item = lock.withLock {
                     while (queue.isEmpty() && !closed.get()) notEmpty.await()
                     if (closed.get()) return
                     queue.removeFirst().also { if (it.audio) queuedAudio-- }
+                }
+                if (item.audio) {
+                    val now = clock()
+                    val expired = now - item.queuedAt > MAX_AUDIO_AGE_MS
+                    val ping = pingSentAt
+                    // A pending slow ping signals stack backlog. Keep a trickle of fresh audio flowing.
+                    val paced = ping != 0L && now - ping > SLOW_PING_MS &&
+                        now - lastAudioWrite < CONGESTED_WRITE_INTERVAL_MS
+                    if (expired || paced) {
+                        lock.withLock {
+                            dropped++
+                            if (expired) expiredAudio++ else pacedAudio++
+                        }
+                        continue
+                    }
+                    lastAudioWrite = now
                 }
                 val bytes = if (item.raw) item.bytes else session.seal(item.bytes)
                 out.write(bytes)
@@ -266,7 +284,7 @@ class BleLink(
                 if (item.audio) sentAudio++
             }
         } catch (_: Exception) {
-            close()
+            close("socket_write")
         }
     }
 
@@ -275,7 +293,8 @@ class BleLink(
         const val MAX_QUEUED_AUDIO = 5
         const val MAX_QUEUED = 256
 
-        /** Si ping y pong tardan más que esto, el canal va atascado y la voz nueva se descarta hasta que se vacíe. */
-        const val MAX_BACKLOG_MS = 300
+        const val MAX_AUDIO_AGE_MS = 120L
+        const val SLOW_PING_MS = 300L
+        const val CONGESTED_WRITE_INTERVAL_MS = 60L
     }
 }

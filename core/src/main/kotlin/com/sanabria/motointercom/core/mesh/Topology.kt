@@ -13,8 +13,8 @@ import com.sanabria.motointercom.core.protocol.Seq
  * salta de una a otra sin duplicados, si todos se ven bien nadie reenvía nada, y un enlace directo malo se evita si hay
  * dos saltos buenos.
  *
- * Un enlace entre otros dos nodos existe si cualquiera de los dos lo anuncia (los anuncios se refrescan cada pocos
- * segundos, así que uno caído desaparece rápido); su coste es el peor de los que anuncien sus extremos. Que existan los
+ * Un enlace remoto puede inferirse si solo conocemos a uno de sus extremos. Si ambos han anunciado sus vecinos,
+ * los dos deben anunciar el enlace. Su coste es el peor de los que anuncien sus extremos. Que existan los
  * enlaces de este nodo lo decide solo el estado local, pero su coste sigue la misma regla que usan los demás.
  */
 class Topology(val selfId: Int, var selfName: String, private val expiryMs: Long = 6_000) {
@@ -44,6 +44,8 @@ class Topology(val selfId: Int, var selfName: String, private val expiryMs: Long
 
     /** Vecinos directos (enlaces abiertos y saludados), ordenados. */
     val localNeighbors: IntArray get() = localIds
+
+    internal fun readyForTree(): Boolean = localIds.all { it in entries }
 
     /** Vecinos directos con el coste que este nodo anuncia de cada enlace. */
     val localLinks: List<Neighbor> get() = localIds.map { Neighbor(it, local.getValue(it)) }
@@ -93,19 +95,6 @@ class Topology(val selfId: Int, var selfName: String, private val expiryMs: Long
 
     fun name(id: Int): String? = if (id == selfId) selfName else entries[id]?.name
 
-    /**
-     * Vecinos directos a los que hay que reenviar una trama nacida en [origin] que llegó por el vecino [from]
-     * (para tramas propias, from = selfId). Si el origen no está en el grafo todavía, se inunda a todos menos al que la
-     * trajo; los duplicados los filtra el receptor.
-     */
-    fun forwardTargets(origin: Int, from: Int): IntArray {
-        val parent = tree(origin)
-        if (parent == null || selfId !in parent) {
-            return localIds.filter { it != from && it != origin }.toIntArray()
-        }
-        return localIds.filter { it != from && it != origin && parent[it] == selfId }.toIntArray()
-    }
-
     /** Nodos conocidos (sin este) con su distancia en saltos (-1 si se conoce pero no hay camino). */
     fun nodes(): List<Node> {
         val g = graph()
@@ -144,6 +133,7 @@ class Topology(val selfId: Int, var selfName: String, private val expiryMs: Long
             for (n in e.neighbors.keys) {
                 // Lo que otros digan de sus enlaces con este nodo puede estar desfasado: si existen lo decide el estado local
                 if (id == selfId || n == selfId) continue
+                if (entries[n]?.neighbors?.containsKey(id) == false) continue
                 link(id, n)
             }
         }
@@ -158,7 +148,7 @@ class Topology(val selfId: Int, var selfName: String, private val expiryMs: Long
      * determinista: se visita por (distancia, id) y, a igual distancia, gana el padre de id menor. Con la misma vista
      * del grafo, todos los nodos calculan el mismo árbol.
      */
-    private fun tree(origin: Int): Map<Int, Int>? {
+    internal fun tree(origin: Int): Map<Int, Int>? {
         val g = graph()
         if (origin !in g) return null
         trees[origin]?.let { return it }

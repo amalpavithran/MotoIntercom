@@ -81,6 +81,7 @@ fun MainScreen(
             VolumeSection(state, settings, actions)
             GroupSection(state)
             DiagnosticsSection(state)
+            SendDiagnostics()
         }
     }
 }

@@ -99,7 +99,7 @@ Cerrojos: malla → jitter buffers, siempre en ese orden. `BleMesh` nunca avisa 
 
 ## 4. Protocolo (versión 3)
 
-**Anuncio BLE.** Servicio `6d6f746f-6963-4f6d-a001-000000000001`. Datos de servicio (12 B): `u8 protocolo, u32 grupo (advId), u32 nodo, u16 PSM, u8 flags`.
+**Anuncio BLE.** Servicio `6d6f746f-6963-4f6d-a001-000000000004`. Datos de servicio (12 B): `u8 protocolo, u32 grupo (advId), u32 nodo, u16 PSM, u8 flags`.
 - Anuncio normal (1M, conectable y escaneable): el UUID va en el anuncio y los datos en la respuesta al escaneo.
 - Si el chip soporta Coded PHY y anuncio extendido, hay además un anuncio extendido en Coded PHY con todo en un paquete.
 
@@ -126,24 +126,24 @@ Un Hello copiado por alguien de fuera no pasa del paso 2.
 |---|---|
 | 1 Hello | `u8 protocolo, u32 nodo, u32 advId, 16 B nonce, 16 B MAC` (en claro) |
 | 6 Ready | — (primera trama cifrada) |
-| 2 Audio | `u32 origen, u32 sesión, u32 contador, u8 flags (1 START, 2 END), u8 saltos, paquete Opus` |
+| 2 Audio | `u32 origen, u32 sesión, u32 contador, u8 flags (1 START, 2 END), u8 saltos, u8 n, n × (u32 hijo, u32 padre), paquete Opus` |
 | 3 LinkState | `u32 origen, u16 versión, u8 saltos, u8 len + nombre, u16 latencia del micro (ms), u8 n, n × (u32 vecino, u8 coste)` |
 | 4 Ping / 5 Pong | `u32 tiempo` (RTT por enlace) |
 
-**Invitación:** `motointercom://join?v=1&n=<nombre en %>&k=<clave base64url>`. Va en el QR, se comparte como texto y abre la app desde un enlace.
+**Invitación:** `motointercom-relay://join?v=1&n=<nombre en %>&k=<clave base64url>`. Va en el QR, se comparte como texto y abre la app desde un enlace.
 
 ## 5. Malla con relevo
 
 - Cada nodo inunda su lista de vecinos (LinkState) cada 2 s y al abrir o cerrar un enlace. Una entrada caduca a los 6 s sin noticias. El nombre de cada nodo viaja aquí (cifrado), no en el Hello.
-- Un enlace entre otros dos nodos existe si cualquiera de los dos lo anuncia. Los enlaces propios los decide el estado local.
+- Si se conocen los anuncios de ambos extremos de un enlace remoto, ambos deben anunciarlo. Los enlaces propios los decide el estado local.
 - **Coste de cada enlace** (`LinkQuality`, cada 2 s, va en el LinkState): 4 por salto más penalizaciones.
   - Señal (RSSI suavizado): +0 desde −70 dBm, +2 desde −80, +4 desde −88 y +6 por debajo.
   - Voz descartada en la cola: +0 por debajo del 1 %, +2 hasta el 5 %, +4 hasta el 15 % y +6 por encima.
   - RTT por encima de 150 ms: +2.
   - Histéresis: el coste anunciado solo cambia si el nuevo se repite 3 veces seguidas.
   - El coste de un enlace es el peor de lo que anuncien sus dos extremos.
-- Para cada origen, todos calculan el mismo árbol de menor coste (Dijkstra; a igual distancia gana el padre de id menor). Un nodo solo reenvía a sus hijos en el árbol del origen.
-- Si el origen aún no está en el grafo, se inunda a todos menos al que la trajo.
+- El emisor calcula su árbol de menor coste (Dijkstra) y lo incluye en la trama de voz. Cada relevo sigue ese árbol.
+- Si falta información inicial o se pierde un enlace necesario para el árbol del emisor, la trama se reenvía a los vecinos disponibles, con un máximo de una reparación por nodo.
 - Duplicados: ventana de contadores por origen y sesión. Una sesión nueva (el emisor se ha reconectado) empieza ventana y cola de reproducción.
 - Límite de 8 saltos.
 - Enlaces: como mucho `maxLinks` (4 por defecto), los de mejor RSSI. Se aceptan hasta 2 entrantes de más.

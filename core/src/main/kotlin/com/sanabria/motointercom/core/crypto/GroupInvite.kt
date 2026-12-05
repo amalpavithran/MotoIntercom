@@ -10,18 +10,21 @@ class Group(val name: String, val key: ByteArray) {
 }
 
 /**
- * Invitación a un grupo: `motointercom://join?v=1&n=<nombre>&k=<clave base64url>`. Va en el QR y se puede compartir
+ * Invitación a un grupo: `motointercom-relay://join?v=1&n=<nombre>&k=<clave base64url>`. Va en el QR y se puede compartir
  * como texto. [parse] la encuentra aunque venga dentro de un mensaje más largo.
  */
 object GroupInvite {
-    private const val PREFIX = "motointercom://join?"
+    private const val PREFIX = "motointercom-relay://join?"
+
+    private const val UPSTREAM_PREFIX = "motointercom://join?"
 
     fun toUri(group: Group): String = PREFIX + "v=1&n=" + percentEncode(group.name) + "&k=" + base64Url(group.key)
 
     fun parse(text: String): Group? {
-        val start = text.indexOf(PREFIX)
+        val prefix = if (PREFIX in text) PREFIX else UPSTREAM_PREFIX
+        val start = text.indexOf(prefix)
         if (start < 0) return null
-        val query = text.substring(start + PREFIX.length).takeWhile { !it.isWhitespace() }
+        val query = text.substring(start + prefix.length).takeWhile { !it.isWhitespace() }
         val params = query.split('&').mapNotNull {
             val i = it.indexOf('=')
             if (i <= 0) null else it.substring(0, i) to it.substring(i + 1)

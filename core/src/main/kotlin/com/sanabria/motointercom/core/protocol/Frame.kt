@@ -29,8 +29,9 @@ sealed class Frame {
         val flags: Int,
         val hops: Int,
         val payload: ByteArray,
+        val parents: Map<Int, Int> = emptyMap(),
     ) : Frame() {
-        fun nextHop() = Audio(origin, session, counter, flags, hops + 1, payload)
+        fun nextHop(route: Map<Int, Int> = parents) = Audio(origin, session, counter, flags, hops + 1, payload, route)
 
         companion object {
             /** Primera trama de una ráfaga de voz. */
@@ -65,7 +66,7 @@ sealed class Frame {
 data class Neighbor(val id: Int, val cost: Int)
 
 object FrameCodec {
-    const val PROTOCOL = 3
+    const val PROTOCOL = 4
     const val MAX_FRAME = 2048
     const val MAX_NAME_BYTES = 32
     const val MAX_NEIGHBORS = 32
@@ -112,6 +113,12 @@ object FrameCodec {
                 w.u32(f.counter)
                 w.u8(f.flags)
                 w.u8(f.hops)
+                require(f.parents.size <= MAX_NEIGHBORS)
+                w.u8(f.parents.size)
+                for ((child, parent) in f.parents) {
+                    w.u32(child)
+                    w.u32(parent)
+                }
                 w.bytes(f.payload)
             }
             is Frame.LinkState -> {
@@ -152,7 +159,10 @@ object FrameCodec {
                 val counter = r.u32()
                 val flags = r.u8()
                 val hops = r.u8()
-                Frame.Audio(origin, session, counter, flags, hops, r.bytes(r.remaining))
+                val size = r.u8()
+                if (size > MAX_NEIGHBORS) throw MalformedFrameException("Invalid voice route size")
+                val parents = buildMap { repeat(size) { put(r.u32(), r.u32()) } }
+                Frame.Audio(origin, session, counter, flags, hops, r.bytes(r.remaining), parents)
             }
             LINK_STATE -> {
                 val origin = r.u32()

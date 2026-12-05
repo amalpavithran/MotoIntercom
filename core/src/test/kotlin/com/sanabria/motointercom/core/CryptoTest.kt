@@ -125,7 +125,7 @@ class CryptoTest {
     fun inviteRoundTripAndParsingFromText() {
         val g = Group("Ruta del Cid ñ&=", groupKey)
         val uri = GroupInvite.toUri(g)
-        assertTrue(uri.startsWith("motointercom://join?v=1&n="))
+        assertTrue(uri.startsWith("motointercom-relay://join?v=1&n="))
         assertEquals(g, GroupInvite.parse(uri))
         assertEquals(g, GroupInvite.parse("Únete a mi grupo: $uri\nNos vemos"))
         assertNull(GroupInvite.parse("motointercom://join?v=1&n=x&k=AAAA"))

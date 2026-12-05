@@ -23,6 +23,10 @@ class Router(private val topology: Topology, private val out: Output) {
     }
 
     private val selfId get() = topology.selfId
+    data class VoicePath(val counter: Int, val from: Int, val targets: List<Int>, val repair: Boolean)
+
+    private val paths = LinkedHashMap<Int, VoicePath>()
+    private val repairs = HashMap<Int, SeenWindow>()
     private val seen = HashMap<Int, SeenWindow>()
     private var linkStateVersion = Random.nextInt(0x10000)
 
@@ -31,27 +35,54 @@ class Router(private val topology: Topology, private val out: Output) {
     var forwarded = 0L
         private set
 
-    /** Voz capturada aquí: va a todos los vecinos directos. */
+    fun voicePaths(): Map<Int, VoicePath> = paths.toMap()
+
+    private fun recordPath(origin: Int, counter: Int, from: Int, targets: List<Int>, repair: Boolean) {
+        if (origin !in paths && paths.size >= FrameCodec.MAX_NEIGHBORS) {
+            paths.remove(paths.keys.first())
+        }
+        paths[origin] = VoicePath(counter, from, targets, repair)
+    }
+
+    fun sourceTree(): Map<Int, Int> = topology.tree(selfId).orEmpty().filterKeys { it != selfId }
+
+    /** Select the forwarding tree at the source so relays use the same plan. */
     fun sendLocalAudio(session: Int, counter: Int, flags: Int, payload: ByteArray) {
-        val targets = topology.forwardTargets(selfId, selfId)
+        val parents = sourceTree()
+        val route = if (topology.readyForTree() && parents.size <= FrameCodec.MAX_NEIGHBORS) parents else emptyMap()
+        val targets = topology.localNeighbors.filter { route.isEmpty() || route[it] == selfId }
+        recordPath(selfId, counter, selfId, targets, false)
         if (targets.isEmpty()) return
-        val content = FrameCodec.encodeBody(Frame.Audio(selfId, session, counter, flags, 0, payload))
-        for (p in targets) out.send(p, content, true)
+        val content = FrameCodec.encodeBody(Frame.Audio(selfId, session, counter, flags, 0, payload, route))
+        for (peer in targets) out.send(peer, content, true)
     }
 
     fun onAudio(from: Int, f: Frame.Audio) {
         if (f.origin == selfId) return
         val window = seen[f.origin]?.takeIf { it.session == f.session } ?: SeenWindow(f.session).also { seen[f.origin] = it }
-        if (!window.firstTime(f.counter)) {
-            duplicates++
+        val first = window.firstTime(f.counter)
+        if (first) out.deliver(f) else duplicates++
+        if (f.hops + 1 >= MAX_HOPS) {
+            if (first) recordPath(f.origin, f.counter, from, emptyList(), false)
             return
         }
-        out.deliver(f)
-        if (f.hops + 1 >= MAX_HOPS) return
-        val targets = topology.forwardTargets(f.origin, from)
+
+        val neighbors = topology.localNeighbors
+        val children = f.parents.filterValues { it == selfId }.keys
+        val repair = f.parents.isEmpty() || children.any { it !in neighbors }
+        if (repair) {
+            // A repair can cross nodes that already played the frame. Each node repairs it at most once.
+            val window = repairs[f.origin]?.takeIf { it.session == f.session }
+                ?: SeenWindow(f.session).also { repairs[f.origin] = it }
+            if (!window.firstTime(f.counter)) return
+        } else if (!first) {
+            return
+        }
+        val targets = neighbors.filter { it != from && it != f.origin && (repair || it in children) }
+        recordPath(f.origin, f.counter, from, targets, repair)
         if (targets.isEmpty()) return
-        val content = FrameCodec.encodeBody(f.nextHop())
-        for (p in targets) out.send(p, content, true)
+        val content = FrameCodec.encodeBody(f.nextHop(if (repair) emptyMap() else f.parents))
+        for (peer in targets) out.send(peer, content, true)
         forwarded += targets.size
     }
 
@@ -75,6 +106,8 @@ class Router(private val topology: Topology, private val out: Output) {
     /** El nodo desapareció de la malla. */
     fun forget(origin: Int) {
         seen.remove(origin)
+        repairs.remove(origin)
+        paths.remove(origin)
     }
 
     companion object {
