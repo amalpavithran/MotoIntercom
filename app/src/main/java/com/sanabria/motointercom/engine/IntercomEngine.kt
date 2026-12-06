@@ -506,17 +506,24 @@ class IntercomEngine(private val context: Context) : LinkTransport.Listener, Rou
         val names: Map<Int, String>
         val announce = now - lastAnnounce >= ANNOUNCE_MS
         // Cada anuncio lleva el coste medido de cada enlace y la latencia del micro, y ajusta la calidad de voz
-        val snap = if (announce) mesh?.snapshot() else null
-        if (snap != null) adaptBitrate(snap)
+        val snap = mesh?.snapshot()
+        if (announce && snap != null) adaptBitrate(snap)
         synchronized(lock) {
             val topo = topology ?: return
             val r = router ?: return
-            if (announce) {
-                snap?.links?.forEach { l ->
-                    if (l.peer in linkCosts) {
-                        linkCosts[l.peer] = linkQuality.cost(l.peer, LinkQuality.Sample(l.rssi, l.rttMs, l.sentFrames, l.dropped))
-                    }
+            var voiceHealthChanged = false
+            snap?.links?.forEach { l ->
+                val previous = linkCosts[l.peer] ?: return@forEach
+                val wasPaused = previous == LinkQuality.VOICE_PAUSED
+                voiceHealthChanged = voiceHealthChanged || wasPaused != l.voicePaused
+                if (l.voicePaused) {
+                    linkCosts[l.peer] = LinkQuality.VOICE_PAUSED
+                    if (!wasPaused) linkQuality.forget(l.peer)
+                } else if (announce || wasPaused) {
+                    linkCosts[l.peer] = linkQuality.cost(l.peer, LinkQuality.Sample(l.rssi, l.rttMs, l.sentFrames, l.dropped))
                 }
+            }
+            if (announce || voiceHealthChanged) {
                 topo.setLocalNeighbors(linkCosts)
                 topo.selfInputLatencyMs = audio.latency().first ?: 0
                 r.announce()

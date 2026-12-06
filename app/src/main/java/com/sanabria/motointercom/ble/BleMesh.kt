@@ -84,6 +84,9 @@ class BleMesh(
         val pingQueueMs: Int?,
         val writePendingMs: Long,
         val slowWrites: Long,
+        val voicePaused: Boolean,
+        val voiceInFlight: Int,
+        val pausedDrops: Long,
     )
 
     data class Snapshot(
@@ -192,6 +195,7 @@ class BleMesh(
                     it.peer, it.initiator, it.gatt.rssi, it.gatt.txPhy, it.gatt.rxPhy, it.rttMs,
                     it.txBytes, it.rxBytes, it.sentAudio, it.dropped, it.queued, it.backlogMs, it.expiredAudio, it.overflowAudio,
                     it.pingQueueMs, it.writePendingMs, it.slowWrites,
+                    it.voicePaused, it.voiceInFlight, it.pausedDrops,
                 )
             } to seen.size
         }
@@ -331,7 +335,7 @@ class BleMesh(
         if (!running) return
         val now = clock()
         tickCount++
-        val toClose = mutableListOf<BleLink>()
+        val toClose = mutableListOf<Pair<BleLink, String>>()
         val toConnect = mutableListOf<Pair<Int, Seen>>()
         val open: List<BleLink>
         val missing: Boolean
@@ -340,9 +344,16 @@ class BleMesh(
             // Mientras hay enlace no se espera: si se cae, la espera para el reintento asimétrico cuenta desde entonces
             for (id in linked) seen[id]?.waitingSince = now
             seen.entries.removeAll { now - it.value.lastSeen > FORGET_SEEN_MS }
-            links.filter { !it.ready && now - it.createdAt > HELLO_TIMEOUT_MS }.forEach { toClose += it }
-            // Enlace muerto: el otro no contesta ni al ping. Se corta ya para reconectar, sin esperar al Bluetooth
-            links.filter { it.ready && now - it.lastRxAt > DEAD_LINK_MS }.forEach { toClose += it }
+            for (link in links) {
+                val reason = when {
+                    !link.ready && now - link.createdAt > HELLO_TIMEOUT_MS -> "handshake_timeout"
+                    !link.ready -> null
+                    link.writePendingMs > DEAD_LINK_MS || link.probeAgeMs > DEAD_LINK_MS -> "send_timeout"
+                    now - link.lastRxAt > DEAD_LINK_MS -> "receive_timeout"
+                    else -> null
+                }
+                if (reason != null) toClose.add(link to reason)
+            }
 
             val candidates = seen.map { (id, s) -> LinkPolicy.Candidate(id, s.rssi, s.lastSeen, s.waitingSince) }
             for (id in policy.pick(candidates, linked, connecting, now)) {
@@ -354,7 +365,8 @@ class BleMesh(
             missing = linked.isEmpty() || (linked.size < policy.maxLinks &&
                 seen.any { (id, s) -> id !in linked && now - s.lastSeen < LinkPolicy.SEEN_TIMEOUT_MS })
         }
-        toClose.forEach { it.close(if (it.ready) "receive_timeout" else "handshake_timeout") }
+        toClose.forEach { (link, reason) -> link.close(reason) }
+        open.forEach { it.checkVoiceHealth() }
         toConnect.forEach { (id, s) -> connect(id, s.device, s.psm, s.rssi) }
         if (tickCount % (PING_MS / TICK_MS) == 0L) open.forEach { it.ping() }
         if (tickCount % (RSSI_MS / TICK_MS) == 0L) open.forEach { it.gatt.gatt?.readRemoteRssi() }

@@ -62,6 +62,7 @@ class LinkQuality {
         /** Enlace recién abierto, aún sin medidas. */
         const val DEFAULT_COST = BASE + 2
 
+        const val VOICE_PAUSED = 255
         const val HYSTERESIS = 3
         private const val ALPHA = 0.3f
 
@@ -80,6 +81,11 @@ class LinkQuality {
             else -> 6
         }
 
-        fun rttPenalty(rtt: Float?): Int = if (rtt != null && rtt > 150f) 2 else 0
+        fun rttPenalty(rtt: Float?): Int = when {
+            rtt == null || rtt <= 150f -> 0
+            rtt <= 350f -> 2
+            rtt <= 700f -> 8
+            else -> 16
+        }
     }
 }

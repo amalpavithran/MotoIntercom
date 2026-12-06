@@ -50,7 +50,7 @@ class Router(private val topology: Topology, private val out: Output) {
     fun sendLocalAudio(session: Int, counter: Int, flags: Int, payload: ByteArray) {
         val parents = sourceTree()
         val repair = !topology.readyForTree() || parents.size > FrameCodec.MAX_NEIGHBORS
-        val targets = topology.localNeighbors.filter { repair || parents[it] == selfId }
+        val targets = topology.voiceNeighbors().filter { repair || parents[it] == selfId }
         recordPath(selfId, counter, selfId, targets, repair)
         val voiceFlags = if (repair) flags or Frame.Audio.REPAIR else flags
         for (peer in targets) {
@@ -83,7 +83,7 @@ class Router(private val topology: Topology, private val out: Output) {
             return
         }
 
-        val neighbors = topology.localNeighbors
+        val neighbors = topology.voiceNeighbors()
         val children = f.parents.filterValues { it == selfId }.keys
         val repair = f.flags and Frame.Audio.REPAIR != 0 || children.any { it !in neighbors }
         if (repair) {

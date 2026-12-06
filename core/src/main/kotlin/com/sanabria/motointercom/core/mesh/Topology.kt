@@ -45,7 +45,9 @@ class Topology(val selfId: Int, var selfName: String, private val expiryMs: Long
     /** Vecinos directos (enlaces abiertos y saludados), ordenados. */
     val localNeighbors: IntArray get() = localIds
 
-    internal fun readyForTree(): Boolean = localIds.all { it in entries }
+    internal fun readyForTree(): Boolean = voiceNeighbors().all { it in entries }
+
+    internal fun voiceNeighbors(): List<Int> = graph()[selfId].orEmpty().keys.sorted()
 
     /** Vecinos directos con el coste que este nodo anuncia de cada enlace. */
     val localLinks: List<Neighbor> get() = localIds.map { Neighbor(it, local.getValue(it)) }
@@ -124,6 +126,7 @@ class Topology(val selfId: Int, var selfName: String, private val expiryMs: Long
         fun link(a: Int, b: Int) {
             if (a == b) return
             val cost = maxOf(reported(a, b) ?: 0, reported(b, a) ?: 0).coerceAtLeast(1)
+            if (cost == LinkQuality.VOICE_PAUSED) return
             adj.getOrPut(a) { HashMap() }[b] = cost
             adj.getOrPut(b) { HashMap() }[a] = cost
         }

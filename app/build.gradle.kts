@@ -13,8 +13,8 @@ android {
         // 29: canales L2CAP de BLE (listenUsingInsecureL2capChannel / createInsecureL2capChannel)
         minSdk = 29
         targetSdk = 37
-        versionCode = 4
-        versionName = "0.3.1"
+        versionCode = 5
+        versionName = "0.3.2"
 
         ndk {
             // Móviles reales y el emulador

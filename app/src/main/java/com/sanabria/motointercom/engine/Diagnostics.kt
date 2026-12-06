@@ -48,7 +48,8 @@ internal object Diagnostics {
                 .put("sent", l.sentFrames).put("dropped", l.dropped).put("expired", l.expiredAudio)
                 .put("overflow", l.overflowAudio).put("cost", link.cost)
                 .put("pingQueueMs", l.pingQueueMs).put("writePendingMs", l.writePendingMs)
-                .put("slowWrites", l.slowWrites))
+                .put("slowWrites", l.slowWrites).put("voicePaused", l.voicePaused)
+                .put("voiceInFlight", l.voiceInFlight).put("pausedDrops", l.pausedDrops))
         }
         val voices = JSONArray()
         for (v in state.nodes.take(32)) {

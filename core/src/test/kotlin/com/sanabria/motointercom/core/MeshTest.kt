@@ -173,6 +173,19 @@ class MeshTest {
     }
 
     @Test
+    fun pausedLinkStillCarriesControlWhileVoiceTakesHealthyRoute() {
+        val sim = Sim(listOf(1, 2, 3), listOf(1 to 2, 2 to 3, 1 to 3))
+        val node = sim.nodes.getValue(3)
+        node.topology.setLocalNeighbors(mapOf(2 to 6, 1 to LinkQuality.VOICE_PAUSED))
+        sim.converge()
+
+        assertTrue(1 in node.topology.localNeighbors)
+        sim.talk(1)
+        sim.assertEveryoneHeardOnce(1)
+        assertEquals(listOf(1 to 2, 2 to 3), sim.audioPath)
+    }
+
+    @Test
     fun missingTreeChildTriggersRepairWithoutDuplicatePlayback() {
         val sim = Sim(listOf(1, 2, 3, 4), listOf(1 to 2, 2 to 3, 2 to 4, 3 to 4))
         sim.converge()

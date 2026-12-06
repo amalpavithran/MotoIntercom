@@ -6,6 +6,7 @@ import android.bluetooth.BluetoothGattCallback
 import android.bluetooth.BluetoothProfile
 import android.bluetooth.BluetoothSocket
 import com.sanabria.motointercom.core.mesh.LinkSession
+import com.sanabria.motointercom.core.mesh.VoiceWindow
 import com.sanabria.motointercom.core.protocol.Frame
 import com.sanabria.motointercom.core.protocol.FrameAssembler
 import com.sanabria.motointercom.core.protocol.FrameCodec
@@ -114,8 +115,6 @@ class BleLink(
     @Volatile var rttMs: Int? = null
         private set
 
-    /** Cuándo salió el ping que aún no ha vuelto (0 = ninguno). Atascado el enlace, el pong llega tarde: su edad lo delata. */
-    @Volatile private var pingSentAt = 0L
     @Volatile var txBytes = 0L
         private set
     @Volatile var rxBytes = 0L
@@ -153,6 +152,28 @@ class BleLink(
     private val controlQueue = ArrayDeque<Item>()
     private val audioQueue = ArrayDeque<Item>()
     private var pingQueued = false
+    private val voiceWindow = VoiceWindow()
+
+    @Volatile var voicePaused = false
+        private set
+    @Volatile var pausedDrops = 0L
+        private set
+    val voiceInFlight: Int get() = lock.withLock { voiceWindow.inFlight }
+    val probeAgeMs: Long get() = lock.withLock { voiceWindow.probeAt?.let { clock() - it } ?: 0L }
+
+    fun checkVoiceHealth() = lock.withLock {
+        voiceWindow.checkStall(clock(), writePendingMs)
+        syncVoiceHealth()
+    }
+
+    private fun syncVoiceHealth() {
+        voicePaused = voiceWindow.paused
+        if (voicePaused && audioQueue.isNotEmpty()) {
+            pausedDrops += audioQueue.size
+            dropped += audioQueue.size
+            audioQueue.clear()
+        }
+    }
 
     val queued: Int get() = lock.withLock { controlQueue.size + audioQueue.size }
 
@@ -167,11 +188,7 @@ class BleLink(
      * volver. El ping va por el mismo canal que la voz, así que mide también lo que la pila Bluetooth tiene retenido.
      */
     val backlogMs: Int
-        get() {
-            val sent = pingSentAt
-            val waiting = if (sent == 0L) 0 else (clock() - sent).toInt()
-            return maxOf(rttMs ?: 0, waiting)
-        }
+        get() = maxOf(rttMs ?: 0, probeAgeMs.coerceAtMost(Int.MAX_VALUE.toLong()).toInt())
 
     /** Contenido (tipo + cuerpo) para este enlace; se cifra al enviarlo. */
     fun send(content: ByteArray, audio: Boolean) {
@@ -182,6 +199,11 @@ class BleLink(
         }
         lock.withLock {
             if (closed.get()) return
+            if (voiceWindow.paused) {
+                pausedDrops++
+                dropped++
+                return
+            }
             if (audioQueue.size == MAX_QUEUED_AUDIO) {
                 audioQueue.removeFirst()
                 overflowAudio++
@@ -194,7 +216,7 @@ class BleLink(
 
     /** Timestamp pings in the writer, after they clear the application queue. */
     fun ping(): Unit = lock.withLock {
-        if (!ready || closed.get() || pingQueued || pingSentAt != 0L ||
+        if (!ready || closed.get() || pingQueued || voiceWindow.probeAt != null ||
             controlQueue.size >= MAX_QUEUED_CONTROL
         ) return
         pingQueued = true
@@ -252,12 +274,23 @@ class BleLink(
                 events.onUp(this)
             }
             is LinkSession.Event.Received -> when (val f = e.frame) {
-                is Frame.Ping -> send(FrameCodec.encodeBody(Frame.Pong(f.time)), audio = false)
+                is Frame.Ping -> lock.withLock {
+                    if (!closed.get() && ready) {
+                        // Receipts unblock the opposite writer. Reserve room ahead of routing announcements.
+                        if (controlQueue.size >= MAX_QUEUED_CONTROL) {
+                            val last = controlQueue.last()
+                            if (last.ping) pingQueued = false
+                            controlQueue.removeLast()
+                        }
+                        controlQueue.addFirst(Item(FrameCodec.encodeBody(Frame.Pong(f.time))))
+                        notEmpty.signal()
+                    }
+                }
                 is Frame.Pong -> lock.withLock {
-                    val sent = pingSentAt
-                    if (sent != 0L && sent.toInt() == f.time) {
-                        rttMs = (clock() - sent).toInt()
-                        pingSentAt = 0L
+                    voiceWindow.acknowledge(f.time, clock())?.let {
+                        rttMs = it
+                        syncVoiceHealth()
+                        notEmpty.signal()
                     }
                 }
                 else -> events.onFrame(this, f)
@@ -273,31 +306,34 @@ class BleLink(
             while (true) {
                 var voice = false
                 val item = lock.withLock {
-                    while (controlQueue.isEmpty() && audioQueue.isEmpty() && !closed.get()) notEmpty.await()
+                    while (controlQueue.isEmpty() && !voiceWindow.needsProbe &&
+                        (audioQueue.isEmpty() || !voiceWindow.canWrite) && !closed.get()
+                    ) notEmpty.await()
                     if (closed.get()) return
                     val control = controlQueue.removeFirstOrNull()
-                    if (control != null) {
-                        if (control.ping) {
+                    when {
+                        control?.ping == true || (control == null && voiceWindow.needsProbe) -> {
                             val now = clock()
-                            pingQueueMs = (now - control.queuedAt).toInt()
-                            pingSentAt = now
+                            pingQueueMs = control?.let { (now - it.queuedAt).toInt() } ?: 0
+                            voiceWindow.markProbe(now)
                             pingQueued = false
                             Item(FrameCodec.encodeBody(Frame.Ping(now.toInt())))
-                        } else {
-                            control
                         }
-                    } else {
-                        voice = true
-                        audioQueue.removeFirst()
+                        control != null -> control
+                        else -> {
+                            val next = audioQueue.removeFirst()
+                            if (clock() - next.queuedAt > MAX_AUDIO_AGE_MS) {
+                                dropped++
+                                expiredAudio++
+                                null
+                            } else {
+                                voiceWindow.reserve()
+                                voice = true
+                                next
+                            }
+                        }
                     }
-                }
-                if (voice && clock() - item.queuedAt > MAX_AUDIO_AGE_MS) {
-                    lock.withLock {
-                        dropped++
-                        expiredAudio++
-                    }
-                    continue
-                }
+                } ?: continue
                 val bytes = if (item.raw) item.bytes else session.seal(item.bytes)
                 val started = clock()
                 writeStartedAt = started
