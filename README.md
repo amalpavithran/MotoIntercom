@@ -32,7 +32,7 @@ MotoIntercom takes a different route. **Your phone is the intercom.** It talks t
 
 It is a light "Discord over Bluetooth" with automatic reconnection. It does not try to beat the kilometres of a dedicated mesh radio: the realistic range of one link is **30 to 100 m**, and the relay mesh chains hops for groups that stretch out in a line.
 
-Voice stays on the Bluetooth mesh. This fork uses internet access for the optional diagnostics upload you initiate.
+Voice stays on the Bluetooth mesh or the shared Wi-Fi network, depending on the transport you choose. This fork uses internet access for the optional diagnostics upload you initiate.
 
 <table>
   <tr>
@@ -124,7 +124,7 @@ With **LE Audio** (LC3) the helmet has mic and good music at once, and the app t
 
 ## Privacy
 
-- Voice uses Bluetooth. The optional **Send diagnostics** button uploads a report only after you paste a support URL and press Send. No analytics, ads, or accounts.
+- Voice uses Bluetooth Mesh or a shared Wi-Fi hotspot. The optional **Send diagnostics** button uploads a report only after you paste a support URL and press Send. No analytics, ads, or accounts.
 - **Nothing is recorded.** Voice goes from your microphone, encrypted, straight to the phones in your group, and it is played and discarded.
 - The **microphone** is used only while you are connected. The **Bluetooth** permissions find and connect to the other phones. **Notifications** keep the connection alive and let you mute from the shade.
 - The helmet you choose is linked as a companion device only so that Android lets the app start the intercom in the background when the helmet turns on, without opening the app.
@@ -152,7 +152,7 @@ Realistically **30 to 100 m** between two phones (in a pocket or on a mount). Th
 <details>
 <summary><b>Does it need mobile coverage or a server?</b></summary>
 
-Voice and group discovery work over Bluetooth without internet. Manual diagnostics uploads need an HTTPS connection.
+Voice and group discovery work over Bluetooth or a shared Wi-Fi hotspot without internet. Manual diagnostics uploads need an HTTPS connection.
 </details>
 
 <details>
