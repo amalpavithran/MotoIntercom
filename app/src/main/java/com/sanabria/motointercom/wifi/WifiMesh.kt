@@ -6,6 +6,9 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.wifi.WifiManager
+import android.net.nsd.NsdManager
+import android.net.nsd.NsdServiceInfo
+import android.os.Build
 import com.sanabria.motointercom.ble.LinkSocket
 import com.sanabria.motointercom.ble.LinkStats
 import com.sanabria.motointercom.ble.SocketLink
@@ -38,6 +41,7 @@ internal class WifiMesh(
     private val clock: () -> Long,
 ) {
     private val connectivity = context.getSystemService(ConnectivityManager::class.java)
+    private val nsd = context.getSystemService(NsdManager::class.java)
     private val multicast = context.getSystemService(WifiManager::class.java)
         .createMulticastLock("MotoIntercom:hotspot").apply { setReferenceCounted(false) }
 
@@ -63,6 +67,10 @@ internal class WifiMesh(
     private var server: ServerSocket? = null
     private var discovery: DatagramSocket? = null
     private var lastPingAt = 0L
+    private val discovered = LinkedHashMap<String, NsdServiceInfo>()
+    private val resolveAttempt = HashMap<String, Long>()
+    private var resolving = false
+    private val servicePrefix = "relay-${FrameCodec.PROTOCOL}-${keys.advId.toUInt().toString(16)}-"
 
     val networkReady: Boolean get() = local.isNotEmpty()
     fun snapshot(): List<LinkStats> = synchronized(lock) { links.keys.filter { it.ready }.map { it.stats() } }
@@ -78,6 +86,7 @@ internal class WifiMesh(
         udp.soTimeout = 250
         multicast.acquire()
         running = true
+        advertiseService(srv.localPort)
         thread(name = "wifi-accept") { accept(srv) }
         thread(name = "wifi-discovery") { discover(udp, srv.localPort) }
     }
@@ -95,9 +104,13 @@ internal class WifiMesh(
             pending.clear()
             peers.clear()
             lastAttempt.clear()
+            discovered.clear()
+            resolveAttempt.clear()
             result
         }
         local = emptyList()
+        runCatching { nsd.stopServiceDiscovery(serviceDiscovery) }
+        runCatching { nsd.unregisterService(registration) }
         runCatching { discovery?.close() }
         runCatching { server?.close() }
         connecting.forEach { runCatching { it.close() } }
@@ -156,13 +169,97 @@ internal class WifiMesh(
         val info = AdvInfo.decode(packet.data.copyOfRange(SIGNATURE.size, packet.length)) ?: return
         if (info.protocol != FrameCodec.PROTOCOL || info.groupId != keys.advId ||
             info.nodeId == selfId || info.psm == 0) return
-        synchronized(lock) {
-            if (!running || (info.nodeId !in peers && peers.size >= MAX_PEERS * 2)) return
-            peers[info.nodeId] = Peer(address, info.psm, now)
+        rememberPeer(info.nodeId, address, info.psm, now)
+    }
+
+    private fun rememberPeer(id: Int, address: Inet4Address, port: Int, now: Long) = synchronized(lock) {
+        if (!running || (id !in peers && peers.size >= MAX_PEERS * 2)) return@synchronized
+        peers[id] = Peer(address, port, now)
+    }
+
+    private fun advertiseService(port: Int) {
+        val service = NsdServiceInfo().apply {
+            serviceName = servicePrefix + selfId.toUInt().toString(16)
+            serviceType = SERVICE_TYPE
+            this.port = port
+        }
+        runCatching { nsd.registerService(service, NsdManager.PROTOCOL_DNS_SD, registration) }
+        runCatching { nsd.discoverServices(SERVICE_TYPE, NsdManager.PROTOCOL_DNS_SD, serviceDiscovery) }
+    }
+
+    private val registration = object : NsdManager.RegistrationListener {
+        override fun onRegistrationFailed(service: NsdServiceInfo, error: Int) = Unit
+        override fun onUnregistrationFailed(service: NsdServiceInfo, error: Int) = Unit
+        override fun onServiceRegistered(service: NsdServiceInfo) = Unit
+        override fun onServiceUnregistered(service: NsdServiceInfo) = Unit
+    }
+
+    private fun servicePeer(name: String): Int? {
+        if (!name.startsWith(servicePrefix)) return null
+        return name.removePrefix(servicePrefix).substringBefore(" (").toUIntOrNull(16)?.toInt()
+            ?.takeIf { it != selfId }
+    }
+
+    private val serviceDiscovery = object : NsdManager.DiscoveryListener {
+        override fun onStartDiscoveryFailed(type: String, error: Int) = Unit
+        override fun onStopDiscoveryFailed(type: String, error: Int) = Unit
+        override fun onDiscoveryStarted(type: String) = Unit
+        override fun onDiscoveryStopped(type: String) = Unit
+
+        override fun onServiceFound(service: NsdServiceInfo) {
+            val name = service.serviceName
+            if (servicePeer(name) == null) return
+            synchronized(lock) {
+                if (running && (name in discovered || discovered.size < MAX_PEERS * 2)) {
+                    discovered[name] = service
+                }
+            }
+        }
+
+        override fun onServiceLost(service: NsdServiceInfo) {
+            synchronized(lock) {
+                discovered.remove(service.serviceName)
+                resolveAttempt.remove(service.serviceName)
+            }
         }
     }
 
+    @Suppress("DEPRECATION")
+    private fun resolveNext(now: Long) {
+        if (local.isEmpty()) return
+        val service = synchronized(lock) {
+            if (!running || resolving) return
+            val next = discovered.values.firstOrNull {
+                now - (resolveAttempt[it.serviceName] ?: Long.MIN_VALUE / 2) >= RESOLVE_MS
+            } ?: return
+            resolveAttempt[next.serviceName] = now
+            resolving = true
+            next
+        }
+        val result = runCatching {
+            nsd.resolveService(service, object : NsdManager.ResolveListener {
+                override fun onResolveFailed(serviceInfo: NsdServiceInfo, errorCode: Int) {
+                    synchronized(lock) { resolving = false }
+                }
+
+                override fun onServiceResolved(serviceInfo: NsdServiceInfo) {
+                    val id = servicePeer(serviceInfo.serviceName)
+                    val hosts = if (Build.VERSION.SDK_INT >= 34) serviceInfo.hostAddresses else listOfNotNull(serviceInfo.host)
+                    val address = hosts.filterIsInstance<Inet4Address>().firstOrNull { host ->
+                        local.any { it.contains(host) } && local.none { it.address == host }
+                    }
+                    if (id != null && address != null && serviceInfo.port in 1..65535) {
+                        rememberPeer(id, address, serviceInfo.port, clock())
+                    }
+                    synchronized(lock) { resolving = false }
+                }
+            })
+        }
+        if (result.isFailure) synchronized(lock) { resolving = false }
+    }
+
     private fun tick(now: Long) {
+        resolveNext(now)
         val pingDue = now - lastPingAt >= 500L
         if (pingDue) lastPingAt = now
         val open = synchronized(lock) {
@@ -282,6 +379,8 @@ internal class WifiMesh(
     companion object {
         private val SIGNATURE = "MOTO-WIFI".encodeToByteArray()
         private val HOTSPOT_PREFIXES = listOf("wlan", "ap", "softap", "swlan")
+        private const val SERVICE_TYPE = "_moto-relay._tcp."
+        private const val RESOLVE_MS = 3000L
         private const val DISCOVERY_PORT = 42953
         private const val BEACON_MS = 1000L
         private const val PEER_TTL_MS = 6000L
