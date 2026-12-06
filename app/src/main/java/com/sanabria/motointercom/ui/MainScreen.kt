@@ -51,6 +51,7 @@ import com.sanabria.motointercom.engine.EngineState
 import com.sanabria.motointercom.engine.IntercomSettings
 import com.sanabria.motointercom.engine.TalkMode
 import com.sanabria.motointercom.engine.VoiceOutput
+import com.sanabria.motointercom.engine.VoiceTransport
 import kotlin.math.roundToInt
 
 /** Pantalla de uso: conectar, hablar, volúmenes y música, y quién hay en el grupo. Los ajustes van aparte. */
@@ -123,6 +124,16 @@ private fun ConnectionSection(state: EngineState, settings: IntercomSettings, pe
                 if (key == settings.defaultGroup) "★ " + g.name else g.name
             }) { actions.activateGroup(it) }
         }
+        if (state.running) {
+            Text(transportLabel(state.transport), style = MaterialTheme.typography.labelLarge)
+        } else {
+            Choice(VoiceTransport.entries, settings.transport, label = { transportLabel(it) }) { selected ->
+                actions.update { it.copy(transport = selected) }
+            }
+        }
+        if (settings.transport == VoiceTransport.WIFI && !state.running) {
+            Text(stringResource(R.string.wifi_hotspot_hint), style = MaterialTheme.typography.bodySmall)
+        }
         Button(
             onClick = if (state.running) actions.stop else actions.start,
             modifier = Modifier
@@ -145,7 +156,19 @@ private fun ConnectionSection(state: EngineState, settings: IntercomSettings, pe
 }
 
 @Composable
+private fun transportLabel(transport: VoiceTransport): String = stringResource(
+    if (transport == VoiceTransport.WIFI) R.string.transport_wifi else R.string.transport_bluetooth,
+)
+
+@Composable
 private fun statusLine(state: EngineState): String {
+    if (state.running && state.transport == VoiceTransport.WIFI) {
+        return when {
+            !state.wifiOnLan -> stringResource(R.string.wifi_waiting_network)
+            state.links.isEmpty() -> stringResource(R.string.wifi_searching_peers)
+            else -> pluralStringResource(R.plurals.wifi_connected_peers, state.links.size, state.links.size)
+        }
+    }
     if (state.running && state.bluetoothOff) return stringResource(R.string.status_bt_off)
     val m = state.mesh ?: return stringResource(R.string.status_stopped)
     val parts = mutableListOf<String>()
@@ -168,6 +191,7 @@ private fun problemText(state: EngineState): String? {
         EngineError.BLUETOOTH_OFF -> return stringResource(R.string.error_bluetooth_off)
         EngineError.PERMISSIONS -> return stringResource(R.string.permissions_denied)
         EngineError.CHANNEL -> return stringResource(R.string.error_channel, state.errorDetail)
+        EngineError.WIFI -> return stringResource(R.string.error_wifi_hotspot)
         EngineError.AUDIO -> return stringResource(R.string.error_audio, state.errorDetail)
         null -> Unit
     }
@@ -346,7 +370,12 @@ private fun DiagnosticsSection(state: EngineState, deviceId: String) {
                 val rssi = i.rssi?.let { stringResource(R.string.link_rssi, it) } ?: unknown
                 val rtt = i.rttMs?.let { stringResource(R.string.link_rtt_ms, it) } ?: unknown
                 val cost = l.cost?.toString() ?: unknown
-                Text(stringResource(R.string.link_line1, rssi, phyName(i.txPhy), phyName(i.rxPhy), rtt, cost), style = MaterialTheme.typography.bodySmall)
+                val detail = if (state.transport == VoiceTransport.WIFI) {
+                    stringResource(R.string.wifi_link_detail, rtt, cost)
+                } else {
+                    stringResource(R.string.link_line1, rssi, phyName(i.txPhy), phyName(i.rxPhy), rtt, cost)
+                }
+                Text(detail, style = MaterialTheme.typography.bodySmall)
                 Text(stringResource(R.string.link_line2, l.txKbps, l.rxKbps, i.queued, i.dropped), style = MaterialTheme.typography.bodySmall)
             }
         }

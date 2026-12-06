@@ -11,6 +11,8 @@ import androidx.core.content.ContextCompat
 import com.sanabria.motointercom.audio.AudioIo
 import com.sanabria.motointercom.audio.VolumeOutputs
 import com.sanabria.motointercom.ble.BleMesh
+import com.sanabria.motointercom.ble.LinkStats
+import com.sanabria.motointercom.wifi.WifiMesh
 import com.sanabria.motointercom.core.audio.BitrateController
 import com.sanabria.motointercom.core.audio.Earcons
 import com.sanabria.motointercom.core.audio.JitterBuffer
@@ -39,7 +41,7 @@ import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.TimeUnit
 import kotlin.random.Random
 
-enum class EngineError { BLUETOOTH_OFF, PERMISSIONS, CHANNEL, AUDIO }
+enum class EngineError { BLUETOOTH_OFF, PERMISSIONS, CHANNEL, WIFI, AUDIO }
 
 data class NodeUi(
     val id: Int,
@@ -60,10 +62,12 @@ data class NodeUi(
     val latencyMs: Int?,
 )
 
-data class LinkUi(val info: BleMesh.LinkInfo, val name: String, val cost: Int?, val txKbps: Float, val rxKbps: Float)
+data class LinkUi(val info: LinkStats, val name: String, val cost: Int?, val txKbps: Float, val rxKbps: Float)
 
 data class EngineState(
     val running: Boolean = false,
+    val transport: VoiceTransport = VoiceTransport.BLUETOOTH,
+    val wifiOnLan: Boolean = false,
     val error: EngineError? = null,
     val errorDetail: String = "",
     /** El Bluetooth se ha apagado con el intercomunicador en marcha: la malla vuelve sola al encenderlo. */
@@ -114,6 +118,7 @@ class IntercomEngine(private val context: Context) : LinkTransport.Listener, Rou
 
     private val lock = Any()
     @Volatile private var mesh: BleMesh? = null
+    @Volatile private var wifiMesh: WifiMesh? = null
     private var topology: Topology? = null
     private var router: Router? = null
     /** Enlaces abiertos y el coste que se anuncia de cada uno. */
@@ -160,6 +165,7 @@ class IntercomEngine(private val context: Context) : LinkTransport.Listener, Rou
 
     private val bluetoothReceiver = object : BroadcastReceiver() {
         override fun onReceive(c: Context, intent: Intent) {
+            if (settings?.transport != VoiceTransport.BLUETOOTH) return
             when (intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, -1)) {
                 BluetoothAdapter.STATE_TURNING_OFF, BluetoothAdapter.STATE_OFF -> onBluetoothOff()
                 BluetoothAdapter.STATE_ON -> startMesh()
@@ -177,7 +183,7 @@ class IntercomEngine(private val context: Context) : LinkTransport.Listener, Rou
         if (running) return
         settings = s
         apply(s)
-        if (!bluetoothOn()) {
+        if (s.transport == VoiceTransport.BLUETOOTH && !bluetoothOn()) {
             fail(EngineError.BLUETOOTH_OFF, null)
             return
         }
@@ -205,7 +211,12 @@ class IntercomEngine(private val context: Context) : LinkTransport.Listener, Rou
         if (!startMesh()) {
             val e = lastMeshError
             stop()
-            fail(if (e is SecurityException) EngineError.PERMISSIONS else EngineError.CHANNEL, e)
+            val error = when {
+                e is SecurityException -> EngineError.PERMISSIONS
+                s.transport == VoiceTransport.WIFI -> EngineError.WIFI
+                else -> EngineError.CHANNEL
+            }
+            fail(error, e)
             return
         }
         try {
@@ -221,7 +232,7 @@ class IntercomEngine(private val context: Context) : LinkTransport.Listener, Rou
         ticker = Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "engine-tick") }.also {
             it.scheduleWithFixedDelay(::tick, TICK_MS, TICK_MS, TimeUnit.MILLISECONDS)
         }
-        _state.value = EngineState(running = true, caps = mesh?.caps, volumes = synchronized(volumeLock) { volumes() }, bitrate = s.bitrate)
+        _state.value = EngineState(running = true, transport = s.transport, caps = BleMesh.capsOf(context), volumes = synchronized(volumeLock) { volumes() }, bitrate = s.bitrate)
         synchronized(volumeLock) { applyVolumesLocked() }
     }
 
@@ -308,6 +319,20 @@ class IntercomEngine(private val context: Context) : LinkTransport.Listener, Rou
         val s = settings ?: return false
         val k = keys ?: return false
         lastMeshAttempt = clock()
+        lastMeshError = null
+        if (s.transport == VoiceTransport.WIFI) {
+            if (wifiMesh != null) return true
+            val m = WifiMesh(context, s.nodeId, AndroidCrypto, k, this, clock)
+            return try {
+                m.start()
+                wifiMesh = m
+                true
+            } catch (e: Exception) {
+                lastMeshError = e
+                m.stop()
+                false
+            }
+        }
         val m = BleMesh(
             context, s.nodeId, AndroidCrypto, k,
             BleMesh.Options(s.maxLinks, s.longRange, s.phy, s.learnedLinkLimit), this, clock,
@@ -328,6 +353,8 @@ class IntercomEngine(private val context: Context) : LinkTransport.Listener, Rou
     private fun stopMesh() {
         mesh?.stop()
         mesh = null
+        wifiMesh?.stop()
+        wifiMesh = null
     }
 
     private fun onBluetoothOff() {
@@ -454,7 +481,7 @@ class IntercomEngine(private val context: Context) : LinkTransport.Listener, Rou
     // --- Malla ---
 
     override fun send(peer: Int, content: ByteArray, audio: Boolean) {
-        mesh?.send(peer, content, audio)
+        wifiMesh?.send(peer, content, audio) ?: mesh?.send(peer, content, audio)
     }
 
     override fun deliver(audio: Frame.Audio) {
@@ -506,13 +533,13 @@ class IntercomEngine(private val context: Context) : LinkTransport.Listener, Rou
         val names: Map<Int, String>
         val announce = now - lastAnnounce >= ANNOUNCE_MS
         // Cada anuncio lleva el coste medido de cada enlace y la latencia del micro, y ajusta la calidad de voz
-        val snap = mesh?.snapshot()
-        if (announce && snap != null) adaptBitrate(snap)
+        val links = wifiMesh?.snapshot() ?: mesh?.snapshot()?.links.orEmpty()
+        if (announce) adaptBitrate(links)
         synchronized(lock) {
             val topo = topology ?: return
             val r = router ?: return
             var voiceHealthChanged = false
-            snap?.links?.forEach { l ->
+            links.forEach { l ->
                 val previous = linkCosts[l.peer] ?: return@forEach
                 val wasPaused = previous == LinkQuality.VOICE_PAUSED
                 voiceHealthChanged = voiceHealthChanged || wasPaused != l.voicePaused
@@ -534,7 +561,8 @@ class IntercomEngine(private val context: Context) : LinkTransport.Listener, Rou
             names = nodes.associate { it.id to (it.name ?: "") }
         }
         // Si el Bluetooth está encendido pero la malla no arrancó (o se cayó al encenderlo), se reintenta
-        if (mesh == null && bluetoothOn() && now - lastMeshAttempt >= MESH_RETRY_MS) startMesh()
+        if (settings?.transport == VoiceTransport.BLUETOOTH && mesh == null && bluetoothOn() &&
+            now - lastMeshAttempt >= MESH_RETRY_MS) startMesh()
         // Botones de volumen del móvil o del casco: mueven el maestro
         synchronized(volumeLock) { if (volumeOutputs.pollButtons(volumeLink)) applyVolumesLocked() }
         groupChimes(nodes)
@@ -550,9 +578,9 @@ class IntercomEngine(private val context: Context) : LinkTransport.Listener, Rou
     }
 
     /** Calidad de voz adaptativa: con lo que todos los enlaces enviaron y descartaron desde el último anuncio. */
-    private fun adaptBitrate(snap: BleMesh.Snapshot) {
-        val sent = snap.links.sumOf { it.sentFrames }
-        val dropped = snap.links.sumOf { it.dropped }
+    private fun adaptBitrate(links: List<LinkStats>) {
+        val sent = links.sumOf { it.sentFrames }
+        val dropped = links.sumOf { it.dropped }
         val (sent0, dropped0) = lastAudioTotals
         lastAudioTotals = sent to dropped
         // Si se ha cerrado un enlace los totales bajan: ese periodo no cuenta
@@ -584,14 +612,14 @@ class IntercomEngine(private val context: Context) : LinkTransport.Listener, Rou
         lastPublish = now
         fun nameOf(id: Int) = names[id]?.takeIf { it.isNotEmpty() } ?: "%08x".format(id)
         val costs = synchronized(lock) { HashMap(linkCosts) }
-        val links = snap?.links.orEmpty().map { l ->
+        val links = (wifiMesh?.snapshot() ?: snap?.links.orEmpty()).map { l ->
             val (tx0, rx0) = lastBytes[l.peer] ?: (l.txBytes to l.rxBytes)
             lastBytes[l.peer] = l.txBytes to l.rxBytes
             LinkUi(l, nameOf(l.peer), costs[l.peer], (l.txBytes - tx0) * 8f / dt, (l.rxBytes - rx0) * 8f / dt)
         }
         val (inLatency, outLatency) = audio.latency()
         // Red: medio RTT del enlace directo, o medio RTT medio por cada salto
-        val rtts = snap?.links.orEmpty().mapNotNull { l -> l.rttMs?.let { l.peer to it } }.toMap()
+        val rtts = links.mapNotNull { l -> l.info.rttMs?.let { l.info.peer to it } }.toMap()
         val halfRtt = if (rtts.isEmpty()) 0 else rtts.values.average().toInt() / 2
         val nodeUi = synchronized(streamsLock) {
             nodes.map { n ->
@@ -626,6 +654,7 @@ class IntercomEngine(private val context: Context) : LinkTransport.Listener, Rou
         _state.update {
             it.copy(
                 mesh = snap,
+                wifiOnLan = wifiMesh?.networkReady == true,
                 links = links,
                 nodes = nodeUi,
                 micLevelDb = if (audio.micOpen) vad.levelDb else Vad.SILENCE_DB,

@@ -38,6 +38,7 @@ import com.sanabria.motointercom.ui.HelmetTestScreen
 import com.sanabria.motointercom.ui.JoinDialog
 import com.sanabria.motointercom.ui.MainScreen
 import com.sanabria.motointercom.ui.MotoTheme
+import com.sanabria.motointercom.engine.VoiceTransport
 import com.sanabria.motointercom.ui.ScreenActions
 import com.sanabria.motointercom.ui.SettingsScreen
 import kotlinx.coroutines.launch
@@ -265,6 +266,10 @@ class MainActivity : ComponentActivity() {
 
     @SuppressLint("MissingPermission")
     private fun startWithBluetooth() {
+        if (intercom.settings.current.transport == VoiceTransport.WIFI) {
+            vm.start()
+            return
+        }
         val adapter = getSystemService(BluetoothManager::class.java)?.adapter
         if (adapter != null && !adapter.isEnabled) {
             enableBluetooth.launch(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE))
@@ -277,9 +282,11 @@ class MainActivity : ComponentActivity() {
 
     private fun connectPermissions(): List<String> = buildList {
         add(Manifest.permission.RECORD_AUDIO)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        addAll(btConnect())
+        if (intercom.settings.current.transport == VoiceTransport.WIFI) {
+            if (Build.VERSION.SDK_INT >= 37) add(Manifest.permission.ACCESS_LOCAL_NETWORK)
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             add(Manifest.permission.BLUETOOTH_SCAN)
-            add(Manifest.permission.BLUETOOTH_CONNECT)
             add(Manifest.permission.BLUETOOTH_ADVERTISE)
         } else {
             add(Manifest.permission.ACCESS_FINE_LOCATION)

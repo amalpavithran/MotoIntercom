@@ -179,6 +179,12 @@ It keeps a Bluetooth link, the mic and the audio running, so it uses power, like
 Ideas are welcome: [open an issue](https://github.com/Eduzyrtin/MotoIntercom/issues) so they don't get lost. The roadmap is at the end of [`docs/PROYECTO.md`](docs/PROYECTO.md).
 </details>
 
+## Wi-Fi Hotspot mode
+
+Connect every phone to the same Wi-Fi hotspot or access point, join the same Relay group, and choose **Wi-Fi Hotspot** before tapping **Connect**. A phone hosting the hotspot can also run Relay. The hotspot must let clients communicate with each other. Allow local network access if Android asks.
+
+Voice and discovery stay on the local IPv4 network. Voice uses the same authenticated encryption as Bluetooth Mesh. Each helmet still pairs with its rider’s phone over Bluetooth. For a comparison, keep the group and helmet setup the same, then switch the transport on every phone.
+
 ## Diagnostics and compatibility
 
 MotoIntercom Relay has its own Android app ID and uses mesh protocol 4. Every rider in a Relay group needs the Relay build. The original app can remain installed alongside it.

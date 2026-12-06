@@ -66,29 +66,6 @@ class BleMesh(
 
     enum class ScanMode { FAST, SAVING }
 
-    data class LinkInfo(
-        val peer: Int,
-        val initiator: Boolean,
-        val rssi: Int?,
-        val txPhy: Int,
-        val rxPhy: Int,
-        val rttMs: Int?,
-        val txBytes: Long,
-        val rxBytes: Long,
-        val sentFrames: Long,
-        val dropped: Long,
-        val queued: Int,
-        val backlogMs: Int,
-        val expiredAudio: Long,
-        val overflowAudio: Long,
-        val pingQueueMs: Int?,
-        val writePendingMs: Long,
-        val slowWrites: Long,
-        val voicePaused: Boolean,
-        val voiceInFlight: Int,
-        val pausedDrops: Long,
-    )
-
     data class Snapshot(
         val psm: Int,
         val advertising: Boolean,
@@ -96,7 +73,7 @@ class BleMesh(
         val scanning: Boolean,
         val scanMode: ScanMode,
         val seen: Int,
-        val links: List<LinkInfo>,
+        val links: List<LinkStats>,
         val problem: Problem?,
         val problemCode: Int,
         /** Enlaces máximos en uso: los del usuario, sin pasar del límite aprendido del chip. */
@@ -115,7 +92,7 @@ class BleMesh(
     )
 
     private val lock = Any()
-    private val links = mutableListOf<BleLink>()
+    private val links = mutableListOf<SocketLink>()
     private val seen = HashMap<Int, Seen>()
     private val connecting = HashSet<Int>()
     private var userMaxLinks = options.maxLinks
@@ -191,12 +168,7 @@ class BleMesh(
     fun snapshot(): Snapshot {
         val (infos, seenCount) = synchronized(lock) {
             links.filter { it.ready }.map {
-                LinkInfo(
-                    it.peer, it.initiator, it.gatt.rssi, it.gatt.txPhy, it.gatt.rxPhy, it.rttMs,
-                    it.txBytes, it.rxBytes, it.sentAudio, it.dropped, it.queued, it.backlogMs, it.expiredAudio, it.overflowAudio,
-                    it.pingQueueMs, it.writePendingMs, it.slowWrites,
-                    it.voicePaused, it.voiceInFlight, it.pausedDrops,
-                )
+                it.stats()
             } to seen.size
         }
         val (max, learned) = synchronized(lock) { policy.maxLinks to learner.learned }
@@ -335,9 +307,9 @@ class BleMesh(
         if (!running) return
         val now = clock()
         tickCount++
-        val toClose = mutableListOf<Pair<BleLink, String>>()
+        val toClose = mutableListOf<Pair<SocketLink, String>>()
         val toConnect = mutableListOf<Pair<Int, Seen>>()
-        val open: List<BleLink>
+        val open: List<SocketLink>
         val missing: Boolean
         synchronized(lock) {
             val linked = links.filter { it.ready }.map { it.peer }.toSet()
@@ -403,7 +375,7 @@ class BleMesh(
                 socket.close()
                 throw IOException("parado")
             }
-            register(BleLink(socket, initiator = true, gatt = handle, session = newSession(true), clock = clock, events = linkEvents))
+            register(SocketLink(BluetoothLinkSocket(socket), initiator = true, gatt = handle, session = newSession(true), clock = clock, events = linkEvents))
         } catch (_: Exception) {
             handle.close()
             synchronized(lock) {
@@ -435,18 +407,18 @@ class BleMesh(
             val handle = GattHandle()
             @Suppress("DEPRECATION")
             handle.gatt = socket.remoteDevice.connectGatt(context, false, handle, BluetoothDevice.TRANSPORT_LE)
-            register(BleLink(socket, initiator = false, gatt = handle, session = newSession(false), clock = clock, events = linkEvents))
+            register(SocketLink(BluetoothLinkSocket(socket), initiator = false, gatt = handle, session = newSession(false), clock = clock, events = linkEvents))
         }
     }
 
     private fun newSession(initiator: Boolean) = LinkSession(crypto, keys, selfId, initiator)
 
-    private fun register(link: BleLink) {
+    private fun register(link: SocketLink) {
         synchronized(lock) { links += link }
         link.start()
     }
 
-    private fun applyPhy(link: BleLink) {
+    private fun applyPhy(link: SocketLink) {
         val g = link.gatt.gatt ?: return
         val (mask, opt) = when (phy) {
             PhyPreference.AUTO -> return
@@ -473,17 +445,17 @@ class BleMesh(
     }
 
     /** El que inició el enlace, visto desde aquí. */
-    private fun initiatorOf(link: BleLink) = if (link.initiator) selfId else link.peer
+    private fun initiatorOf(link: SocketLink) = if (link.initiator) selfId else link.peer
 
-    private val linkEvents = object : BleLink.Events {
-        override fun onPeerHello(link: BleLink, nodeId: Int): Boolean = synchronized(lock) {
+    private val linkEvents = object : SocketLink.Events {
+        override fun onPeerHello(link: SocketLink, nodeId: Int): Boolean = synchronized(lock) {
             // Si ya hay enlace con ese nodo y es el bueno (lo inició el de id menor), este sobra. Si no, se mantienen los
             // dos hasta que este termine el saludo y entonces se cierra el viejo (sin cortar la conversación).
             val preferred = minOf(selfId, nodeId)
             links.none { it !== link && it.peer == nodeId && it.ready && initiatorOf(it) == preferred }
         }
 
-        override fun onUp(link: BleLink) {
+        override fun onUp(link: SocketLink) {
             val old = synchronized(lock) {
                 val preferred = minOf(selfId, link.peer)
                 val others = links.filter { it !== link && it.peer == link.peer }
@@ -509,9 +481,9 @@ class BleMesh(
             listener.onLinkUp(link.peer)
         }
 
-        override fun onFrame(link: BleLink, frame: Frame) = listener.onFrame(link.peer, frame)
+        override fun onFrame(link: SocketLink, frame: Frame) = listener.onFrame(link.peer, frame)
 
-        override fun onClosed(link: BleLink) {
+        override fun onClosed(link: SocketLink) {
             val down = synchronized(lock) {
                 links.remove(link)
                 if (link.ready) lastLinkChange = clock()

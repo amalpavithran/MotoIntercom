@@ -244,4 +244,15 @@
     <string name="theme_green">Green %1$d</string>
     <string name="theme_blue">Blue %1$d</string>
     <string name="theme_apply">Apply colour</string>
+    <string name="transport_bluetooth">Bluetooth Mesh</string>
+    <string name="transport_wifi">Wi-Fi Hotspot</string>
+    <string name="wifi_hotspot_hint">Join the same hotspot and use the same Relay group on every phone.</string>
+    <string name="wifi_waiting_network">Waiting for a local Wi-Fi connection or hotspot.</string>
+    <string name="wifi_searching_peers">Searching the hotspot for this group.</string>
+    <plurals name="wifi_connected_peers">
+        <item quantity="one">%d rider connected over Wi-Fi</item>
+        <item quantity="other">%d riders connected over Wi-Fi</item>
+    </plurals>
+    <string name="wifi_link_detail">Wi-Fi · RTT %1$s · cost %2$s</string>
+    <string name="error_wifi_hotspot">Could not start Wi-Fi Hotspot mode. Check local network access and try again.</string>
 </resources>
