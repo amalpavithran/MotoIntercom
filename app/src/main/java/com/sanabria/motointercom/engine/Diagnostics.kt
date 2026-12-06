@@ -22,12 +22,12 @@ internal object Diagnostics {
         events.addLast(event.put("elapsedMs", SystemClock.elapsedRealtime() - started))
     }
 
-    private fun peer(id: Int): String = MessageDigest.getInstance("SHA-256")
+    fun deviceId(id: Int): String = MessageDigest.getInstance("SHA-256")
         .digest("MotoIntercom Relay peer:$id".encodeToByteArray())
         .take(8).joinToString("") { "%02x".format(it) }
 
     fun linkClosed(id: Int, reason: String, drops: Long, expired: Long, overflow: Long) {
-        record(JSONObject().put("event", "link_closed").put("peer", peer(id))
+        record(JSONObject().put("event", "link_closed").put("peer", deviceId(id))
             .put("reason", reason).put("dropped", drops).put("expired", expired).put("overflow", overflow))
     }
 
@@ -43,7 +43,7 @@ internal object Diagnostics {
         val links = JSONArray()
         for (link in state.links.take(32)) {
             val l = link.info
-            links.put(JSONObject().put("peer", peer(l.peer)).put("rssi", l.rssi)
+            links.put(JSONObject().put("peer", deviceId(l.peer)).put("rssi", l.rssi)
                 .put("rttMs", l.rttMs).put("backlogMs", l.backlogMs).put("queued", l.queued)
                 .put("sent", l.sentFrames).put("dropped", l.dropped).put("expired", l.expiredAudio)
                 .put("overflow", l.overflowAudio).put("cost", link.cost)
@@ -53,21 +53,21 @@ internal object Diagnostics {
         }
         val voices = JSONArray()
         for (v in state.nodes.take(32)) {
-            voices.put(JSONObject().put("peer", peer(v.id)).put("hops", v.hops)
+            voices.put(JSONObject().put("peer", deviceId(v.id)).put("hops", v.hops)
                 .put("speaking", v.speaking).put("received", v.received).put("underruns", v.underruns)
                 .put("lost", v.lost).put("late", v.late).put("depthMs", v.depthMs))
         }
         val tree = JSONArray()
         for ((child, parent) in routes.entries.take(32)) {
-            tree.put(JSONObject().put("child", peer(child)).put("parent", peer(parent)))
+            tree.put(JSONObject().put("child", deviceId(child)).put("parent", deviceId(parent)))
         }
         val forwarding = JSONArray()
         for ((origin, path) in paths) {
-            forwarding.put(JSONObject().put("origin", peer(origin)).put("counter", path.counter.toUInt().toLong())
-                .put("from", peer(path.from)).put("targets", JSONArray(path.targets.take(32).map(::peer)))
+            forwarding.put(JSONObject().put("origin", deviceId(origin)).put("counter", path.counter.toUInt().toLong())
+                .put("from", deviceId(path.from)).put("targets", JSONArray(path.targets.take(32).map(::deviceId)))
                 .put("repair", path.repair))
         }
-        record(JSONObject().put("event", "mesh_sample").put("self", peer(self))
+        record(JSONObject().put("event", "mesh_sample").put("self", deviceId(self))
             .put("bitrate", state.bitrate).put("sending", state.sending).put("micMuted", state.micMuted)
             .put("inputType", state.route?.inputType).put("outputType", state.route?.outputType)
             .put("audio", JSONObject()
@@ -81,7 +81,7 @@ internal object Diagnostics {
     }
 
     @Synchronized
-    private fun payload(version: String): ByteArray {
+    private fun payload(version: String, deviceId: String): ByteArray {
         val selected = ArrayDeque<JSONObject>()
         var size = 0
         for (index in events.indices.reversed()) {
@@ -90,7 +90,7 @@ internal object Diagnostics {
             if (size > MAX_EVENT_BYTES) break
             selected.addFirst(event)
         }
-        return JSONObject().put("schema", 1).put("appVersion", version)
+        return JSONObject().put("schema", 1).put("appVersion", version).put("deviceId", deviceId)
             .put("androidApi", Build.VERSION.SDK_INT)
             .put("events", JSONArray(selected.toList())).toString().encodeToByteArray()
     }
@@ -99,8 +99,8 @@ internal object Diagnostics {
         ?.takeIf { it.scheme.equals("https", true) && it.host != null &&
             it.userInfo == null && it.fragment == null }
 
-    fun send(endpoint: URI, version: String): String {
-        val data = payload(version)
+    fun send(endpoint: URI, version: String, deviceId: String): String {
+        val data = payload(version, deviceId)
         val connection = endpoint.toURL().openConnection() as HttpsURLConnection
         try {
             connection.requestMethod = "POST"

@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -30,6 +31,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -43,6 +45,7 @@ import com.sanabria.motointercom.R
 import com.sanabria.motointercom.audio.HelmetCompat
 import com.sanabria.motointercom.ble.BleMesh
 import com.sanabria.motointercom.engine.AudioMode
+import com.sanabria.motointercom.engine.Diagnostics
 import com.sanabria.motointercom.engine.EngineError
 import com.sanabria.motointercom.engine.EngineState
 import com.sanabria.motointercom.engine.IntercomSettings
@@ -60,6 +63,7 @@ fun MainScreen(
     actions: ScreenActions,
     openSettings: () -> Unit,
 ) {
+    val deviceId = remember(settings.nodeId) { Diagnostics.deviceId(settings.nodeId) }
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Column(
             Modifier
@@ -80,8 +84,8 @@ fun MainScreen(
             TalkSection(state, settings, actions)
             VolumeSection(state, settings, actions)
             GroupSection(state)
-            DiagnosticsSection(state)
-            SendDiagnostics()
+            DiagnosticsSection(state, deviceId)
+            SendDiagnostics(deviceId)
         }
     }
 }
@@ -301,8 +305,11 @@ private fun GroupSection(state: EngineState) {
 }
 
 @Composable
-private fun DiagnosticsSection(state: EngineState) {
+private fun DiagnosticsSection(state: EngineState, deviceId: String) {
     Section(stringResource(R.string.section_diagnostics)) {
+        SelectionContainer {
+            Text(stringResource(R.string.diagnostics_device_id, deviceId), style = MaterialTheme.typography.bodySmall)
+        }
         state.route?.let { r ->
             Text(stringResource(R.string.route_input, deviceLabel(r.inputType, r.inputName)), style = MaterialTheme.typography.bodySmall)
             Text(stringResource(R.string.route_output, deviceLabel(r.outputType, r.outputName)), style = MaterialTheme.typography.bodySmall)

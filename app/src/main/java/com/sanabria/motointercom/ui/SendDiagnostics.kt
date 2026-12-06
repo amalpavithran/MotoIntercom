@@ -24,7 +24,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
-internal fun SendDiagnostics() {
+internal fun SendDiagnostics(deviceId: String) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var expanded by rememberSaveable { mutableStateOf(false) }
@@ -56,7 +56,7 @@ internal fun SendDiagnostics() {
                 try {
                     val report = withContext(Dispatchers.IO) {
                         val version = context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty()
-                        Diagnostics.send(endpoint, version)
+                        Diagnostics.send(endpoint, version, deviceId)
                     }
                     status = context.getString(R.string.diagnostics_sent, report)
                     link = ""

@@ -232,4 +232,5 @@
     <string name="diagnostics_sending">Sending…</string>
     <string name="diagnostics_failed">Could not send. Check that the upload link is active and try again.</string>
     <string name="diagnostics_sent">Report sent. ID %1$s</string>
+    <string name="diagnostics_device_id">Device ID: %1$s</string>
 </resources>
