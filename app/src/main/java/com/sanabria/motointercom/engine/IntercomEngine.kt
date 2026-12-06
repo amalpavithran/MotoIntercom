@@ -414,6 +414,7 @@ class IntercomEngine(private val context: Context) : LinkTransport.Listener, Rou
         // Se codifica siempre: Opus necesita continuidad y el pre-roll trae las tramas de antes de abrir
         val n = enc.encode(pcm, encoded)
         if (n > 0) ts.onFrame(encoded.copyOf(n), open)
+        audio.recordCapture(vad.levelDb, voice, open && n > 0)
     }
 
     override fun onPlayback(out: ShortArray) {
@@ -536,7 +537,7 @@ class IntercomEngine(private val context: Context) : LinkTransport.Listener, Rou
             val current = router ?: return@synchronized
             Diagnostics.sample(
                 topo.selfId, _state.value, current.forwarded, current.duplicates,
-                current.sourceTree(), current.voicePaths(),
+                current.sourceTree(), current.voicePaths(), audio.takeHealth(),
             )
         }
     }

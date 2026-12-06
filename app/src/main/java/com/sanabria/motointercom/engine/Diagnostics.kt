@@ -2,6 +2,7 @@ package com.sanabria.motointercom.engine
 
 import android.os.Build
 import android.os.SystemClock
+import com.sanabria.motointercom.audio.AudioIo
 import com.sanabria.motointercom.core.mesh.Router
 import org.json.JSONArray
 import org.json.JSONObject
@@ -25,9 +26,9 @@ internal object Diagnostics {
         .digest("MotoIntercom Relay peer:$id".encodeToByteArray())
         .take(8).joinToString("") { "%02x".format(it) }
 
-    fun linkClosed(id: Int, reason: String, drops: Long, expired: Long, paced: Long) {
+    fun linkClosed(id: Int, reason: String, drops: Long, expired: Long, overflow: Long) {
         record(JSONObject().put("event", "link_closed").put("peer", peer(id))
-            .put("reason", reason).put("dropped", drops).put("expired", expired).put("paced", paced))
+            .put("reason", reason).put("dropped", drops).put("expired", expired).put("overflow", overflow))
     }
 
     fun sample(
@@ -37,6 +38,7 @@ internal object Diagnostics {
         duplicates: Long,
         routes: Map<Int, Int>,
         paths: Map<Int, Router.VoicePath>,
+        audio: AudioIo.Health,
     ) {
         val links = JSONArray()
         for (link in state.links.take(32)) {
@@ -44,7 +46,9 @@ internal object Diagnostics {
             links.put(JSONObject().put("peer", peer(l.peer)).put("rssi", l.rssi)
                 .put("rttMs", l.rttMs).put("backlogMs", l.backlogMs).put("queued", l.queued)
                 .put("sent", l.sentFrames).put("dropped", l.dropped).put("expired", l.expiredAudio)
-                .put("paced", l.pacedAudio).put("cost", link.cost))
+                .put("overflow", l.overflowAudio).put("cost", link.cost)
+                .put("pingQueueMs", l.pingQueueMs).put("writePendingMs", l.writePendingMs)
+                .put("slowWrites", l.slowWrites))
         }
         val voices = JSONArray()
         for (v in state.nodes.take(32)) {
@@ -65,6 +69,12 @@ internal object Diagnostics {
         record(JSONObject().put("event", "mesh_sample").put("self", peer(self))
             .put("bitrate", state.bitrate).put("sending", state.sending).put("micMuted", state.micMuted)
             .put("inputType", state.route?.inputType).put("outputType", state.route?.outputType)
+            .put("audio", JSONObject()
+                .put("captureFrames", audio.captureFrames).put("micPeakDbfs", audio.micPeakDbfs)
+                .put("voiceDetectedFrames", audio.voiceDetectedFrames).put("transmitOpenFrames", audio.transmitOpenFrames)
+                .put("playbackFrames", audio.playbackFrames).put("playbackPeakPcm", audio.playbackPeakPcm)
+                .put("trackUnderruns", audio.trackUnderruns).put("readError", audio.readError)
+                .put("writeError", audio.writeError).put("voiceGain", state.volumes.voice.toDouble()))
             .put("forwarded", forwarded).put("duplicates", duplicates)
             .put("links", links).put("voices", voices).put("sourceTree", tree).put("voicePaths", forwarding))
     }

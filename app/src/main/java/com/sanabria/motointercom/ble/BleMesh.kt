@@ -80,7 +80,10 @@ class BleMesh(
         val queued: Int,
         val backlogMs: Int,
         val expiredAudio: Long,
-        val pacedAudio: Long,
+        val overflowAudio: Long,
+        val pingQueueMs: Int?,
+        val writePendingMs: Long,
+        val slowWrites: Long,
     )
 
     data class Snapshot(
@@ -187,7 +190,8 @@ class BleMesh(
             links.filter { it.ready }.map {
                 LinkInfo(
                     it.peer, it.initiator, it.gatt.rssi, it.gatt.txPhy, it.gatt.rxPhy, it.rttMs,
-                    it.txBytes, it.rxBytes, it.sentAudio, it.dropped, it.queued, it.backlogMs, it.expiredAudio, it.pacedAudio,
+                    it.txBytes, it.rxBytes, it.sentAudio, it.dropped, it.queued, it.backlogMs, it.expiredAudio, it.overflowAudio,
+                    it.pingQueueMs, it.writePendingMs, it.slowWrites,
                 )
             } to seen.size
         }

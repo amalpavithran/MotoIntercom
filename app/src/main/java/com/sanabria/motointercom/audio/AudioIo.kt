@@ -50,6 +50,55 @@ class AudioIo(context: Context, private val callbacks: Callbacks) {
     /** Dispositivos por los que va el audio ahora mismo (tipo de AudioDeviceInfo, o null si no hay). */
     data class Route(val inputType: Int?, val inputName: String, val outputType: Int?, val outputName: String)
 
+    data class Health(
+        val captureFrames: Int,
+        val micPeakDbfs: Int?,
+        val voiceDetectedFrames: Int,
+        val transmitOpenFrames: Int,
+        val playbackFrames: Int,
+        val playbackPeakPcm: Int?,
+        val trackUnderruns: Int,
+        val readError: Int?,
+        val writeError: Int?,
+    )
+
+    private val captureHealth = Any()
+    private var captureFrames = 0
+    private var micPeakDbfs: Int? = null
+    private var voiceDetectedFrames = 0
+    private var transmitOpenFrames = 0
+    private var readError: Int? = null
+    private val playbackHealth = Any()
+    private var playbackFrames = 0
+    private var playbackPeakPcm: Int? = null
+    private var trackUnderruns = 0
+    private var writeError: Int? = null
+
+    internal fun recordCapture(dbfs: Float, detected: Boolean, transmitOpen: Boolean) = synchronized(captureHealth) {
+        captureFrames++
+        micPeakDbfs = maxOf(micPeakDbfs ?: -96, dbfs.toInt())
+        if (detected) voiceDetectedFrames++
+        if (transmitOpen) transmitOpenFrames++
+    }
+
+    /** Aggregate only levels and Android counters over the most recent sampling interval. */
+    internal fun takeHealth(): Health = synchronized(captureHealth) {
+        synchronized(playbackHealth) {
+            Health(captureFrames, micPeakDbfs, voiceDetectedFrames, transmitOpenFrames,
+                playbackFrames, playbackPeakPcm, trackUnderruns, readError, writeError).also {
+                captureFrames = 0
+                micPeakDbfs = null
+                voiceDetectedFrames = 0
+                transmitOpenFrames = 0
+                playbackFrames = 0
+                playbackPeakPcm = null
+                trackUnderruns = 0
+                readError = null
+                writeError = null
+            }
+        }
+    }
+
     private val am = context.getSystemService(AudioManager::class.java)
     private val main = Handler(Looper.getMainLooper())
     private val lock = Any()
@@ -79,6 +128,7 @@ class AudioIo(context: Context, private val callbacks: Callbacks) {
 
     fun start(mode: AudioMode, voiceOutput: VoiceOutput) {
         stop()
+        takeHealth()
         this.mode = mode
         am.mode = if (mode == AudioMode.HELMET) AudioManager.MODE_IN_COMMUNICATION else AudioManager.MODE_NORMAL
         am.registerAudioDeviceCallback(devices, main)
@@ -258,7 +308,10 @@ class AudioIo(context: Context, private val callbacks: Callbacks) {
                 var got = 0
                 while (got < buf.size && capturing) {
                     val n = rec.read(buf, got, buf.size - got)
-                    if (n < 0) return
+                    if (n < 0) {
+                        synchronized(captureHealth) { readError = n }
+                        return
+                    }
                     got += n
                 }
                 framesRead += got
@@ -283,6 +336,7 @@ class AudioIo(context: Context, private val callbacks: Callbacks) {
         val out = ShortArray(VoiceFormat.FRAME_SAMPLES)
         val ts = AudioTimestamp()
         var framesWritten = 0L
+        var previousUnderruns = 0
         trk.play()
         try {
             while (running) {
@@ -290,13 +344,28 @@ class AudioIo(context: Context, private val callbacks: Callbacks) {
                 var off = 0
                 while (off < out.size && running) {
                     val n = trk.write(out, off, out.size - off)
-                    if (n < 0) return
+                    if (n < 0) {
+                        synchronized(playbackHealth) { writeError = n }
+                        return
+                    }
                     off += n
                 }
                 framesWritten += off
+                val measureTrack = framesWritten % LATENCY_EVERY_FRAMES < off
+                val underruns = if (measureTrack) trk.underrunCount else previousUnderruns
+                if (off > 0) {
+                    var peak = 0
+                    for (i in 0 until off) peak = maxOf(peak, kotlin.math.abs(out[i].toInt()))
+                    synchronized(playbackHealth) {
+                        if (off == out.size) playbackFrames++
+                        playbackPeakPcm = maxOf(playbackPeakPcm ?: 0, peak)
+                        trackUnderruns += (underruns - previousUnderruns).coerceAtLeast(0)
+                        previousUnderruns = underruns
+                    }
+                }
                 // La marca dice cuándo sale por el altavoz (o el casco) una muestra; lo escrito y aún no presentado,
                 // menos el tiempo desde la marca, es la latencia de salida (incluye la del Bluetooth si el sistema la da)
-                if (framesWritten % LATENCY_EVERY_FRAMES < off && trk.getTimestamp(ts)) {
+                if (measureTrack && trk.getTimestamp(ts)) {
                     val pendingNs = (framesWritten - ts.framePosition) * NANOS_PER_FRAME
                     outputLatencyMs = ((pendingNs - (System.nanoTime() - ts.nanoTime)) / 1_000_000).toInt().coerceAtLeast(0)
                 }

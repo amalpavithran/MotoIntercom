@@ -164,7 +164,7 @@ Un Hello copiado por alguien de fuera no pasa del paso 2.
 - **Micro desde el casco o la notificación:** lo silencia o lo devuelve. Suena un pitido agudo o grave según cómo queda. Silenciado o en Solo escuchar, en música primero se suelta el micro del casco y queda solo la música.
 - **Ganancia del micro** (`MicGain`): el micro del casco llega bajo. Mientras el detector da voz, la ganancia lleva el nivel hacia −18 dBFS (sube 6 dB/s, baja 60 dB/s, hasta +18 dB, sin atenuar nunca y con limitador suave). Sin voz no se mueve. El detector mira la señal sin ganancia.
 - **Envío:** cola por enlace de 5 tramas de voz (100 ms). Si va llena se tira la más vieja; el control no se descarta.
-  - **Contrapresión:** el socket L2CAP no avisa de que está lleno (escribe en una cola enorme de la pila Bluetooth), así que el retardo se acumulaba ahí sin límite. Ahora hay un ping cada 500 ms, uno a la vez, por el mismo canal que la voz. Si el RTT o la edad del ping pendiente pasan de 300 ms, la voz nueva se descarta (cuenta como descarte y baja la calidad adaptativa) hasta que el canal se vacía.
+  - **Contrapresión:** el escritor da prioridad a las tramas de control y mide cuánto tarda en escribir al socket. Marca el ping cuando sale de la cola de la aplicación. Descarta voz de más de 120 ms o la más antigua si la cola de voz llega a cinco tramas. El RTT se mide para diagnóstico y rutas. Los descartes de voz alimentan la calidad adaptativa.
 - **Calidad adaptativa** (`BitrateController`, cada 2 s, con la voz enviada y descartada por todos los enlaces):
   - Con más del 5 % descartado baja un escalón (48, 40, 32, 24, 16, 12, 8 kbps), hasta 8 kbps.
   - Tras 5 periodos por debajo del 1 % sube un escalón, hasta el máximo de Ajustes.

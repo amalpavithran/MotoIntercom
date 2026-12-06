@@ -94,7 +94,12 @@ class BleLink(
     }
 
     /** [bytes] es una trama ya lista (Hello en claro) o un contenido que hay que cifrar al enviarlo. */
-    private class Item(val bytes: ByteArray, val audio: Boolean, val raw: Boolean, val queuedAt: Long = 0)
+    private class Item(
+        val bytes: ByteArray,
+        val raw: Boolean = false,
+        val queuedAt: Long = 0,
+        val ping: Boolean = false,
+    )
 
     val createdAt = clock()
 
@@ -121,7 +126,17 @@ class BleLink(
     @Volatile var expiredAudio = 0L
         private set
 
-    @Volatile var pacedAudio = 0L
+    @Volatile var overflowAudio = 0L
+        private set
+
+    @Volatile var pingQueueMs: Int? = null
+        private set
+
+    @Volatile private var writeStartedAt = 0L
+    val writePendingMs: Long
+        get() = writeStartedAt.let { if (it == 0L) 0L else clock() - it }
+
+    @Volatile var slowWrites = 0L
         private set
 
     /** Tramas de voz que han salido de verdad (no descartadas). */
@@ -135,13 +150,14 @@ class BleLink(
     private val closed = AtomicBoolean(false)
     private val lock = ReentrantLock()
     private val notEmpty = lock.newCondition()
-    private val queue = ArrayDeque<Item>()
-    private var queuedAudio = 0
+    private val controlQueue = ArrayDeque<Item>()
+    private val audioQueue = ArrayDeque<Item>()
+    private var pingQueued = false
 
-    val queued: Int get() = lock.withLock { queue.size }
+    val queued: Int get() = lock.withLock { controlQueue.size + audioQueue.size }
 
     fun start() {
-        enqueue(Item(session.hello(), audio = false, raw = true))
+        enqueueControl(Item(session.hello(), raw = true))
         thread(name = "l2cap-read") { readLoop() }
         thread(name = "l2cap-write") { writeLoop() }
     }
@@ -160,48 +176,45 @@ class BleLink(
     /** Contenido (tipo + cuerpo) para este enlace; se cifra al enviarlo. */
     fun send(content: ByteArray, audio: Boolean) {
         if (!ready) return
-        enqueue(Item(content, audio, raw = false, queuedAt = clock()))
+        if (!audio) {
+            enqueueControl(Item(content))
+            return
+        }
+        lock.withLock {
+            if (closed.get()) return
+            if (audioQueue.size == MAX_QUEUED_AUDIO) {
+                audioQueue.removeFirst()
+                overflowAudio++
+                dropped++
+            }
+            audioQueue.addLast(Item(content, queuedAt = clock()))
+            notEmpty.signal()
+        }
     }
 
-    /** Un solo ping a la vez: si el enlace se atasca no se apilan, y la edad del pendiente mide el atasco. */
-    fun ping() {
-        if (pingSentAt != 0L) return
-        val now = clock()
-        pingSentAt = now
-        send(FrameCodec.encodeBody(Frame.Ping(now.toInt())), audio = false)
+    /** Timestamp pings in the writer, after they clear the application queue. */
+    fun ping(): Unit = lock.withLock {
+        if (!ready || closed.get() || pingQueued || pingSentAt != 0L ||
+            controlQueue.size >= MAX_QUEUED_CONTROL
+        ) return
+        pingQueued = true
+        controlQueue.addLast(Item(ByteArray(0), queuedAt = clock(), ping = true))
+        notEmpty.signal()
     }
 
     fun close(reason: String = "local") {
         if (!closed.compareAndSet(false, true)) return
-        com.sanabria.motointercom.engine.Diagnostics.linkClosed(peer, reason, dropped, expiredAudio, pacedAudio)
+        com.sanabria.motointercom.engine.Diagnostics.linkClosed(peer, reason, dropped, expiredAudio, overflowAudio)
         lock.withLock { notEmpty.signalAll() }
         runCatching { socket.close() }
         gatt.close()
         events.onClosed(this)
     }
 
-    private fun enqueue(item: Item) {
-        lock.withLock {
-            if (closed.get()) return
-            if (item.audio) {
-                if (queuedAudio >= MAX_QUEUED_AUDIO) {
-                    val it = queue.iterator()
-                    while (it.hasNext()) {
-                        if (it.next().audio) {
-                            it.remove()
-                            queuedAudio--
-                            dropped++
-                            break
-                        }
-                    }
-                }
-                queuedAudio++
-            } else if (queue.size >= MAX_QUEUED) {
-                return
-            }
-            queue.addLast(item)
-            notEmpty.signal()
-        }
+    private fun enqueueControl(item: Item): Unit = lock.withLock {
+        if (closed.get() || controlQueue.size >= MAX_QUEUED_CONTROL) return
+        controlQueue.addLast(item)
+        notEmpty.signal()
     }
 
     private fun readLoop() {
@@ -229,7 +242,7 @@ class BleLink(
             is LinkSession.Event.PeerHello -> {
                 peer = e.nodeId
                 if (events.onPeerHello(this, e.nodeId)) {
-                    enqueue(Item(FrameCodec.encodeBody(Frame.Ready), audio = false, raw = false))
+                    enqueueControl(Item(FrameCodec.encodeBody(Frame.Ready)))
                 } else {
                     close()
                 }
@@ -240,9 +253,12 @@ class BleLink(
             }
             is LinkSession.Event.Received -> when (val f = e.frame) {
                 is Frame.Ping -> send(FrameCodec.encodeBody(Frame.Pong(f.time)), audio = false)
-                is Frame.Pong -> {
-                    rttMs = clock().toInt() - f.time
-                    pingSentAt = 0L
+                is Frame.Pong -> lock.withLock {
+                    val sent = pingSentAt
+                    if (sent != 0L && sent.toInt() == f.time) {
+                        rttMs = (clock() - sent).toInt()
+                        pingSentAt = 0L
+                    }
                 }
                 else -> events.onFrame(this, f)
             }
@@ -254,34 +270,46 @@ class BleLink(
     private fun writeLoop() {
         try {
             val out = socket.outputStream
-            var lastAudioWrite = 0L
             while (true) {
+                var voice = false
                 val item = lock.withLock {
-                    while (queue.isEmpty() && !closed.get()) notEmpty.await()
+                    while (controlQueue.isEmpty() && audioQueue.isEmpty() && !closed.get()) notEmpty.await()
                     if (closed.get()) return
-                    queue.removeFirst().also { if (it.audio) queuedAudio-- }
-                }
-                if (item.audio) {
-                    val now = clock()
-                    val expired = now - item.queuedAt > MAX_AUDIO_AGE_MS
-                    val ping = pingSentAt
-                    // A pending slow ping signals stack backlog. Keep a trickle of fresh audio flowing.
-                    val paced = ping != 0L && now - ping > SLOW_PING_MS &&
-                        now - lastAudioWrite < CONGESTED_WRITE_INTERVAL_MS
-                    if (expired || paced) {
-                        lock.withLock {
-                            dropped++
-                            if (expired) expiredAudio++ else pacedAudio++
+                    val control = controlQueue.removeFirstOrNull()
+                    if (control != null) {
+                        if (control.ping) {
+                            val now = clock()
+                            pingQueueMs = (now - control.queuedAt).toInt()
+                            pingSentAt = now
+                            pingQueued = false
+                            Item(FrameCodec.encodeBody(Frame.Ping(now.toInt())))
+                        } else {
+                            control
                         }
-                        continue
+                    } else {
+                        voice = true
+                        audioQueue.removeFirst()
                     }
-                    lastAudioWrite = now
+                }
+                if (voice && clock() - item.queuedAt > MAX_AUDIO_AGE_MS) {
+                    lock.withLock {
+                        dropped++
+                        expiredAudio++
+                    }
+                    continue
                 }
                 val bytes = if (item.raw) item.bytes else session.seal(item.bytes)
-                out.write(bytes)
-                out.flush()
+                val started = clock()
+                writeStartedAt = started
+                try {
+                    out.write(bytes)
+                    out.flush()
+                } finally {
+                    if (clock() - started >= SLOW_WRITE_MS) slowWrites++
+                    writeStartedAt = 0L
+                }
                 txBytes += bytes.size
-                if (item.audio) sentAudio++
+                if (voice) sentAudio++
             }
         } catch (_: Exception) {
             close("socket_write")
@@ -291,10 +319,9 @@ class BleLink(
     private companion object {
         /** 100 ms de voz por enlace; más es retardo que nadie quiere oír. */
         const val MAX_QUEUED_AUDIO = 5
-        const val MAX_QUEUED = 256
+        const val MAX_QUEUED_CONTROL = 64
 
         const val MAX_AUDIO_AGE_MS = 120L
-        const val SLOW_PING_MS = 300L
-        const val CONGESTED_WRITE_INTERVAL_MS = 60L
+        const val SLOW_WRITE_MS = 100L
     }
 }
