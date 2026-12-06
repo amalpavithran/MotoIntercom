@@ -39,6 +39,8 @@ enum class PhyPreference { AUTO, LE_1M, LE_2M, CODED_S2, CODED_S8 }
 /** Uso de audio de las voces en modo mezcla: multimedia (sigue al volumen de la música) o llamada (volumen propio). */
 enum class VoiceOutput { MEDIA, CALL }
 
+enum class ThemeMode { SYSTEM, LIGHT, DARK }
+
 /** Un grupo guardado: nombre y clave (32 bytes en base64url). */
 data class SavedGroup(val name: String, val keyText: String) {
     val key: ByteArray get() = checkNotNull(GroupInvite.fromBase64Url(keyText))
@@ -53,6 +55,8 @@ data class IntercomSettings(
     val groups: List<SavedGroup>,
     val activeGroup: String,
     val defaultGroup: String,
+    val themeMode: ThemeMode = ThemeMode.SYSTEM,
+    val accentRgb: Int? = null,
     val audioMode: AudioMode = AudioMode.HELMET,
     val talkMode: TalkMode = TalkMode.OPEN,
     /** Niveles 0..1 de voz y multimedia; el maestro es el mayor de los dos (ver VolumeLink). */
@@ -162,6 +166,8 @@ class SettingsRepository(context: Context) {
             name = prefs.getString("name", null) ?: d.name,
             audioMode = enumOr(prefs.getString("audioMode", null), d.audioMode),
             talkMode = enumOr(prefs.getString("talkMode", null), d.talkMode),
+            themeMode = enumOr(prefs.getString("themeMode", null), d.themeMode),
+            accentRgb = prefs.getInt("accentRgb", -1).takeIf { it in 0..0xFFFFFF },
             voiceLevel = prefs.getFloat("voiceLevel", d.voiceLevel),
             mediaLevel = prefs.getFloat("mediaLevel", d.mediaLevel),
             vadSensitivity = prefs.getFloat("vadSensitivity", d.vadSensitivity),
@@ -205,6 +211,8 @@ class SettingsRepository(context: Context) {
         putString("defaultGroup", s.defaultGroup)
         putString("audioMode", s.audioMode.name)
         putString("talkMode", s.talkMode.name)
+        putString("themeMode", s.themeMode.name)
+        putInt("accentRgb", s.accentRgb ?: -1)
         putFloat("voiceLevel", s.voiceLevel)
         putFloat("mediaLevel", s.mediaLevel)
         putFloat("vadSensitivity", s.vadSensitivity)

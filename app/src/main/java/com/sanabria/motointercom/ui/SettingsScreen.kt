@@ -68,6 +68,7 @@ fun SettingsScreen(
                 }
                 Text(stringResource(R.string.settings_title), style = MaterialTheme.typography.headlineSmall)
             }
+            AppearanceSection(settings, actions)
             IdentitySection(state, settings, actions)
             GroupSection(state, settings, actions)
             AudioSection(settings, actions)

@@ -233,4 +233,15 @@
     <string name="diagnostics_failed">Could not send. Check that the upload link is active and try again.</string>
     <string name="diagnostics_sent">Report sent. ID %1$s</string>
     <string name="diagnostics_device_id">Device ID: %1$s</string>
+    <string name="section_appearance">Appearance</string>
+    <string name="theme_system">System</string>
+    <string name="theme_light">Light</string>
+    <string name="theme_dark">Dark</string>
+    <string name="theme_pick_accent">Accent colour</string>
+    <string name="theme_reset_accent">Use default colour</string>
+    <string name="theme_accent_hex">Hex colour</string>
+    <string name="theme_red">Red %1$d</string>
+    <string name="theme_green">Green %1$d</string>
+    <string name="theme_blue">Blue %1$d</string>
+    <string name="theme_apply">Apply colour</string>
 </resources>

@@ -84,9 +84,9 @@ class MainActivity : ComponentActivity() {
         // El casco se ha apagado y el servicio ha colgado: la app se cierra con él
         lifecycleScope.launch { intercom.helmetGone.collect { finishAndRemoveTask() } }
         setContent {
-            MotoTheme {
+            val settings by vm.settings.collectAsStateWithLifecycle()
+            MotoTheme(settings.themeMode, settings.accentRgb) {
                 val state by vm.state.collectAsStateWithLifecycle()
-                val settings by vm.settings.collectAsStateWithLifecycle()
                 val helmets by vm.helmets.collectAsStateWithLifecycle()
                 val test by vm.helmetTester.state.collectAsStateWithLifecycle()
                 val helmetHint by vm.helmetHint.collectAsStateWithLifecycle()
