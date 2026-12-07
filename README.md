@@ -179,6 +179,10 @@ It keeps a Bluetooth link, the mic and the audio running, so it uses power, like
 Ideas are welcome: [open an issue](https://github.com/Eduzyrtin/MotoIntercom/issues) so they don't get lost. The roadmap is at the end of [`docs/PROYECTO.md`](docs/PROYECTO.md).
 </details>
 
+## Hybrid mode
+
+Use mobile data for direct or relayed WebRTC voice and keep Bluetooth links ready for fallback. See [Hybrid setup](docs/hybrid.md).
+
 ## Wi-Fi Hotspot mode
 
 Connect every phone to the same Wi-Fi hotspot or access point, join the same Relay group, and choose **Wi-Fi Hotspot** before tapping **Connect**. A phone hosting the hotspot can also run Relay. The hotspot must let clients communicate with each other. Allow local network access if Android asks.

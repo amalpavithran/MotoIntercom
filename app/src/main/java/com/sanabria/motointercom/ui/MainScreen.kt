@@ -20,6 +20,12 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
+import android.content.ClipData
+import android.content.ClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import com.sanabria.motointercom.crypto.AndroidCrypto
+import com.sanabria.motointercom.internet.hybridRoomToken
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalIconButton
@@ -134,7 +140,27 @@ private fun ConnectionSection(state: EngineState, settings: IntercomSettings, pe
         if (settings.transport == VoiceTransport.WIFI && !state.running) {
             Text(stringResource(R.string.wifi_hotspot_hint), style = MaterialTheme.typography.bodySmall)
         }
+        if (!state.running && settings.transport == VoiceTransport.HYBRID) {
+            val context = LocalContext.current
+            OutlinedTextField(
+                value = settings.signalingUrl,
+                onValueChange = { value -> actions.update { it.copy(signalingUrl = value) } },
+                label = { Text(stringResource(R.string.hybrid_server)) },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            OutlinedButton(onClick = {
+                val token = hybridRoomToken(AndroidCrypto, settings.groupKey)
+                val clip = ClipData.newPlainText(context.getString(R.string.hybrid_room_token), token)
+                clip.description.extras = android.os.PersistableBundle().apply {
+                    putBoolean("android.content.extra.IS_SENSITIVE", true)
+                }
+                context.getSystemService(ClipboardManager::class.java).setPrimaryClip(clip)
+            }) { Text(stringResource(R.string.hybrid_room_token)) }
+        }
         Button(
+            enabled = state.running || settings.transport != VoiceTransport.HYBRID ||
+                settings.signalingUrl.trim().startsWith("https://"),
             onClick = if (state.running) actions.stop else actions.start,
             modifier = Modifier
                 .fillMaxWidth()
@@ -157,11 +183,19 @@ private fun ConnectionSection(state: EngineState, settings: IntercomSettings, pe
 
 @Composable
 private fun transportLabel(transport: VoiceTransport): String = stringResource(
-    if (transport == VoiceTransport.WIFI) R.string.transport_wifi else R.string.transport_bluetooth,
+    when (transport) {
+        VoiceTransport.WIFI -> R.string.transport_wifi
+        VoiceTransport.HYBRID -> R.string.transport_hybrid
+        VoiceTransport.BLUETOOTH -> R.string.transport_bluetooth
+    },
 )
 
 @Composable
 private fun statusLine(state: EngineState): String {
+    if (state.running && state.transport == VoiceTransport.HYBRID) {
+        return stringResource(R.string.hybrid_status, state.internetPeers, state.mesh?.links?.size ?: 0) +
+            if (state.internetStatus == "unavailable") " · " + stringResource(R.string.hybrid_unavailable) else ""
+    }
     if (state.running && state.transport == VoiceTransport.WIFI) {
         return when {
             !state.wifiOnLan -> stringResource(R.string.wifi_waiting_network)

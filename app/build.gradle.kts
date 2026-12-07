@@ -13,8 +13,8 @@ android {
         // 29: canales L2CAP de BLE (listenUsingInsecureL2capChannel / createInsecureL2capChannel)
         minSdk = 29
         targetSdk = 37
-        versionCode = 7
-        versionName = "0.4.0"
+        versionCode = 8
+        versionName = "0.5.0"
 
         ndk {
             // Móviles reales y el emulador
@@ -51,6 +51,7 @@ android {
 
 dependencies {
     implementation(project(":core"))
+    implementation("io.github.webrtc-sdk:android:150.7871.04")
 
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)

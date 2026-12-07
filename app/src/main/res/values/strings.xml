@@ -255,4 +255,9 @@
     </plurals>
     <string name="wifi_link_detail">Wi-Fi · RTT %1$s · cost %2$s</string>
     <string name="error_wifi_hotspot">Could not start Wi-Fi Hotspot mode. Check local network access and try again.</string>
+    <string name="transport_hybrid">Hybrid</string>
+    <string name="hybrid_room_token">Copy signaling room token</string>
+    <string name="hybrid_server">Signaling server HTTPS URL</string>
+    <string name="hybrid_status">%1$d data links · %2$d Bluetooth links</string>
+    <string name="hybrid_unavailable">Signaling unavailable</string>
 </resources>

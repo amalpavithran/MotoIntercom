@@ -41,7 +41,7 @@ enum class VoiceOutput { MEDIA, CALL }
 
 enum class ThemeMode { SYSTEM, LIGHT, DARK }
 
-enum class VoiceTransport { BLUETOOTH, WIFI }
+enum class VoiceTransport { BLUETOOTH, WIFI, HYBRID }
 
 /** Un grupo guardado: nombre y clave (32 bytes en base64url). */
 data class SavedGroup(val name: String, val keyText: String) {
@@ -58,6 +58,7 @@ data class IntercomSettings(
     val activeGroup: String,
     val defaultGroup: String,
     val transport: VoiceTransport = VoiceTransport.BLUETOOTH,
+    val signalingUrl: String = "",
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val accentRgb: Int? = null,
     val audioMode: AudioMode = AudioMode.HELMET,
@@ -169,6 +170,7 @@ class SettingsRepository(context: Context) {
             name = prefs.getString("name", null) ?: d.name,
             audioMode = enumOr(prefs.getString("audioMode", null), d.audioMode),
             talkMode = enumOr(prefs.getString("talkMode", null), d.talkMode),
+            signalingUrl = prefs.getString("signalingUrl", "") ?: "",
             transport = enumOr(prefs.getString("transport", null), d.transport),
             themeMode = enumOr(prefs.getString("themeMode", null), d.themeMode),
             accentRgb = prefs.getInt("accentRgb", -1).takeIf { it in 0..0xFFFFFF },
@@ -215,6 +217,7 @@ class SettingsRepository(context: Context) {
         putString("defaultGroup", s.defaultGroup)
         putString("audioMode", s.audioMode.name)
         putString("talkMode", s.talkMode.name)
+        putString("signalingUrl", s.signalingUrl)
         putString("transport", s.transport.name)
         putString("themeMode", s.themeMode.name)
         putInt("accentRgb", s.accentRgb ?: -1)

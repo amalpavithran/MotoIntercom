@@ -69,6 +69,7 @@ internal object Diagnostics {
         }
         record(JSONObject().put("event", "mesh_sample").put("self", deviceId(self))
             .put("transport", state.transport.name).put("wifiOnLan", state.wifiOnLan)
+            .put("internetPeers", state.internetPeers).put("internetStatus", state.internetStatus)
             .put("bitrate", state.bitrate).put("sending", state.sending).put("micMuted", state.micMuted)
             .put("inputType", state.route?.inputType).put("outputType", state.route?.outputType)
             .put("audio", JSONObject()

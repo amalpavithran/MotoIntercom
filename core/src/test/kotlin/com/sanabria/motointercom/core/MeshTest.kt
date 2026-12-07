@@ -13,6 +13,36 @@ import kotlin.test.assertTrue
 
 class MeshTest {
 
+    @Test
+    fun hybridUsesOneBluetoothBridgeIntoTheDataGroup() {
+        val ids = listOf(1, 2, 3, 4, 5)
+        val data = listOf(2 to 3, 2 to 4, 2 to 5, 3 to 4, 3 to 5, 4 to 5)
+        val bluetooth = listOf(1 to 2, 1 to 3, 1 to 4)
+        val costs = data.associateWith { LinkQuality.INTERNET_COST } +
+            bluetooth.associateWith { LinkQuality.BRIDGE_COST }
+        for (speaker in listOf(1, 5)) {
+            val sim = Sim(ids, data + bluetooth, costs)
+            sim.converge()
+            sim.talk(speaker)
+            sim.assertEveryoneHeardOnce(speaker)
+            assertEquals(1, sim.audioPath.count { (a, b) -> a == 1 || b == 1 })
+            assertEquals(4, sim.audioPath.size)
+        }
+    }
+
+    @Test
+    fun hybridSelectsAnotherBridgeWhenThePreferredOneFails() {
+        val data = listOf(2 to 3, 2 to 4, 3 to 4)
+        val bluetooth = listOf(1 to 2, 1 to 3)
+        val costs = data.associateWith { LinkQuality.INTERNET_COST } +
+            mapOf((1 to 2) to LinkQuality.VOICE_PAUSED, (1 to 3) to LinkQuality.BRIDGE_COST)
+        val sim = Sim(listOf(1, 2, 3, 4), data + bluetooth, costs)
+        sim.converge()
+        sim.talk(1)
+        sim.assertEveryoneHeardOnce(1)
+        assertEquals(listOf(1 to 3), sim.audioPath.filter { it.first == 1 })
+    }
+
     /**
      * Malla simulada: cada nodo con su Topology y su Router, y las tramas viajando por una cola. [costs] = coste que
      * anuncian los dos extremos de un enlace (si no está, el de por defecto).

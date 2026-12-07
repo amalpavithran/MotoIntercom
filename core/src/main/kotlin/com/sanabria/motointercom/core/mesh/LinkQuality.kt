@@ -62,6 +62,8 @@ class LinkQuality {
         /** Enlace recién abierto, aún sin medidas. */
         const val DEFAULT_COST = BASE + 2
 
+        const val INTERNET_COST = 1
+        const val BRIDGE_COST = 96
         const val VOICE_PAUSED = 255
         const val HYSTERESIS = 3
         private const val ALPHA = 0.3f

@@ -7,3 +7,6 @@
 -keep class * implements com.google.firebase.components.ComponentRegistrar {
     <init>();
 }
+
+# libwebrtc resolves its JNI entry points by class and member name.
+-keep class org.webrtc.** { *; }

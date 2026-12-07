@@ -140,6 +140,28 @@ class Topology(val selfId: Int, var selfName: String, private val expiryMs: Long
                 link(id, n)
             }
         }
+        // Preserve every data edge. Add Bluetooth bridges only when they join separated
+        // parts of the graph, so an offline phone sends one copy into a data component.
+        if (adj.values.any { edges -> edges.values.any { it >= LinkQuality.BRIDGE_COST } }) {
+            val roots = HashMap<Int, Int>()
+            fun root(node: Int): Int {
+                var current = node
+                while (roots[current] != null) current = roots.getValue(current)
+                return current
+            }
+            val edges = adj.flatMap { (a, links) ->
+                links.filterKeys { b -> a < b }.map { (b, cost) -> Triple(a, b, cost) }
+            }.sortedWith(compareBy({ it.third }, { it.first }, { it.second }))
+            for ((a, b, cost) in edges) {
+                val left = root(a)
+                val right = root(b)
+                if (left != right) roots[right] = left
+                else if (cost >= LinkQuality.BRIDGE_COST) {
+                    adj.getValue(a).remove(b)
+                    adj.getValue(b).remove(a)
+                }
+            }
+        }
         graph = adj
         graphRevision = revision
         trees.clear()
