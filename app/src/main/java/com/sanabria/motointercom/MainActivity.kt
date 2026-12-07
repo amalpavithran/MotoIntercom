@@ -266,7 +266,7 @@ class MainActivity : ComponentActivity() {
 
     @SuppressLint("MissingPermission")
     private fun startWithBluetooth() {
-        if (intercom.settings.current.transport == VoiceTransport.WIFI) {
+        if (intercom.settings.current.transport != VoiceTransport.BLUETOOTH) {
             vm.start()
             return
         }
