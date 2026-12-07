@@ -10,4 +10,3 @@
 
 # libwebrtc resolves its JNI entry points by class and member name.
 -keep class org.webrtc.** { *; }
--keep class org.jni_zero.** { *; }

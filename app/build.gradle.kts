@@ -51,7 +51,7 @@ android {
 
 dependencies {
     implementation(project(":core"))
-    implementation("io.github.webrtc-sdk:android:150.7871.04")
+    implementation("io.github.webrtc-sdk:android:144.7559.15")
 
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)
