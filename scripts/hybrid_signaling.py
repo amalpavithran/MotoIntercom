@@ -30,7 +30,11 @@ def ice_servers(room):
         request = urllib.request.Request(
             f"https://rtc.live.cloudflare.com/v1/turn/keys/{key}/credentials/generate-ice-servers",
             data=b'{"ttl":3600}',
-            headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
+            headers={
+                "Authorization": f"Bearer {token}",
+                "Content-Type": "application/json",
+                "User-Agent": "MotoIntercom-Relay/1",
+            },
         )
         try:
             with urllib.request.urlopen(request, timeout=4) as response:
