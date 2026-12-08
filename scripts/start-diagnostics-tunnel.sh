@@ -7,7 +7,8 @@ export MOTOINTERCOM_DIAGNOSTICS_TOKEN="$(python3 -c 'import secrets; print(secre
 mkdir -p .artifacts
 umask 077
 log="$(mktemp .artifacts/cloudflared.XXXXXX)"
-python3 scripts/diagnostics-receiver.py --port "$port" &
+python3 scripts/diagnostics-receiver.py --port "$port" \
+    --control-file "${MOTOINTERCOM_DIAGNOSTICS_CONTROL_FILE:-.artifacts/ride-collection.json}" &
 receiver=$!
 tunnel=""
 trap 'kill "$receiver" ${tunnel:+"$tunnel"} 2>/dev/null || true' EXIT

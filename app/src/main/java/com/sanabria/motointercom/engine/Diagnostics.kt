@@ -83,11 +83,12 @@ internal object Diagnostics {
     }
 
     @Synchronized
-    private fun payload(version: String, deviceId: String): ByteArray {
+    private fun payload(version: String, deviceId: String, sinceMs: Long?): ByteArray {
         val selected = ArrayDeque<JSONObject>()
         var size = 0
         for (index in events.indices.reversed()) {
             val event = events[index]
+            if (sinceMs != null && event.getLong("elapsedMs") < sinceMs) break
             size += event.toString().encodeToByteArray().size + 1
             if (size > MAX_EVENT_BYTES) break
             selected.addFirst(event)
@@ -101,8 +102,16 @@ internal object Diagnostics {
         ?.takeIf { it.scheme.equals("https", true) && it.host != null &&
             it.userInfo == null && it.fragment == null }
 
-    fun send(endpoint: URI, version: String, deviceId: String): String {
-        val data = payload(version, deviceId)
+    fun elapsedMs(): Long = SystemClock.elapsedRealtime() - started
+
+    fun send(
+        endpoint: URI,
+        version: String,
+        deviceId: String,
+        collectionId: String? = null,
+        sinceMs: Long? = null,
+    ): String {
+        val data = payload(version, deviceId, sinceMs)
         val connection = endpoint.toURL().openConnection() as HttpsURLConnection
         try {
             connection.requestMethod = "POST"
@@ -111,25 +120,41 @@ internal object Diagnostics {
             connection.readTimeout = 12_000
             connection.doOutput = true
             connection.setRequestProperty("Content-Type", "application/json; charset=utf-8")
+            if (collectionId != null) connection.setRequestProperty("X-Relay-Collection", collectionId)
             connection.setFixedLengthStreamingMode(data.size)
             connection.outputStream.use { it.write(data) }
             check(connection.responseCode == 201)
-            val reply = connection.inputStream.use { input ->
-                val buffer = ByteArray(512)
-                var count = 0
-                while (count < buffer.size) {
-                    val read = input.read(buffer, count, buffer.size - count)
-                    if (read < 0) break
-                    count += read
-                }
-                check(count < buffer.size)
-                buffer.decodeToString(0, count)
-            }
+            val reply = readReply(connection)
             val id = JSONObject(reply).getString("reportId")
             check(id.matches(Regex("[a-f0-9]{32}")))
             return id
         } finally {
             connection.disconnect()
         }
+    }
+
+    fun rideControl(endpoint: URI): JSONObject {
+        val connection = URI(endpoint.toString().trimEnd('/') + "/control").toURL().openConnection() as HttpsURLConnection
+        try {
+            connection.instanceFollowRedirects = false
+            connection.connectTimeout = 5_000
+            connection.readTimeout = 5_000
+            check(connection.responseCode == 200)
+            return JSONObject(readReply(connection))
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    private fun readReply(connection: HttpsURLConnection): String = connection.inputStream.use { input ->
+        val buffer = ByteArray(512)
+        var count = 0
+        while (count < buffer.size) {
+            val read = input.read(buffer, count, buffer.size - count)
+            if (read < 0) break
+            count += read
+        }
+        check(count < buffer.size)
+        buffer.decodeToString(0, count)
     }
 }

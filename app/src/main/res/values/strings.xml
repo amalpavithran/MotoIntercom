@@ -272,4 +272,8 @@
     <string name="theme_reset_background">Reset background</string>
     <string name="theme_wheel">Colour wheel</string>
     <string name="theme_brightness">Brightness</string>
+    <string name="ride_diagnostics">Ride diagnostics</string>
+    <string name="ride_diagnostics_allow">Allow automatic uploads</string>
+    <string name="ride_diagnostics_hint">During a ride, your server can request a report or enable five-minute uploads.</string>
+    <string name="ride_diagnostics_invalid">Paste the full HTTPS diagnostics upload link from your server.</string>
 </resources>

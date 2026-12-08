@@ -59,6 +59,8 @@ data class IntercomSettings(
     val defaultGroup: String,
     val transport: VoiceTransport = VoiceTransport.BLUETOOTH,
     val signalingUrl: String = "",
+    val rideDiagnosticsUrl: String = "",
+    val rideDiagnosticsEnabled: Boolean = false,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val accentRgb: Int? = null,
     val backgroundRgb: Int? = null,
@@ -172,6 +174,8 @@ class SettingsRepository(context: Context) {
             audioMode = enumOr(prefs.getString("audioMode", null), d.audioMode),
             talkMode = enumOr(prefs.getString("talkMode", null), d.talkMode),
             signalingUrl = prefs.getString("signalingUrl", "") ?: "",
+            rideDiagnosticsUrl = prefs.getString("rideDiagnosticsUrl", "") ?: "",
+            rideDiagnosticsEnabled = prefs.getBoolean("rideDiagnosticsEnabled", false),
             transport = enumOr(prefs.getString("transport", null), d.transport),
             themeMode = enumOr(prefs.getString("themeMode", null), d.themeMode),
             accentRgb = prefs.getInt("accentRgb", -1).takeIf { it in 0..0xFFFFFF },
@@ -220,6 +224,8 @@ class SettingsRepository(context: Context) {
         putString("audioMode", s.audioMode.name)
         putString("talkMode", s.talkMode.name)
         putString("signalingUrl", s.signalingUrl)
+        putString("rideDiagnosticsUrl", s.rideDiagnosticsUrl)
+        putBoolean("rideDiagnosticsEnabled", s.rideDiagnosticsEnabled)
         putString("transport", s.transport.name)
         putString("themeMode", s.themeMode.name)
         putInt("accentRgb", s.accentRgb ?: -1)

@@ -19,6 +19,12 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import com.sanabria.motointercom.engine.TalkMode
+import com.sanabria.motointercom.engine.Diagnostics
+import com.sanabria.motointercom.engine.RideDiagnostics
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.delay
@@ -82,10 +88,22 @@ class IntercomService : Service() {
             return
         }
         started = true
+        val rideStarted = Diagnostics.elapsedMs()
         app.engine.start(app.settings.current)
         if (!app.engine.state.value.running) {
             shutdown()
             return
+        }
+        scope.launch {
+            app.settings.settings.map { config -> config.rideDiagnosticsUrl.takeIf { config.rideDiagnosticsEnabled } }
+                .distinctUntilChanged().collectLatest { url ->
+                    val endpoint = url?.let(RideDiagnostics::endpoint) ?: return@collectLatest
+                    val deviceId = Diagnostics.deviceId(app.settings.current.nodeId)
+                    withContext(Dispatchers.IO) {
+                        val version = packageManager.getPackageInfo(packageName, 0).versionName.orEmpty()
+                        RideDiagnostics.collect(endpoint, version, deviceId, rideStarted)
+                    }
+                }
         }
         wakeLock = getSystemService(PowerManager::class.java)
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "motointercom:intercom")

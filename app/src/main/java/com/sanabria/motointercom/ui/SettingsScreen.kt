@@ -49,6 +49,7 @@ import com.sanabria.motointercom.R
 import com.sanabria.motointercom.audio.HelmetCompat
 import com.sanabria.motointercom.core.audio.BitrateController
 import com.sanabria.motointercom.engine.AudioMode
+import com.sanabria.motointercom.engine.RideDiagnostics
 import com.sanabria.motointercom.engine.EngineState
 import com.sanabria.motointercom.engine.IntercomSettings
 import com.sanabria.motointercom.engine.PhyPreference
@@ -90,6 +91,7 @@ fun SettingsScreen(
                 AudioSection(settings, actions)
                 HelmetSection(state, settings, helmets, actions, openHelmetTest)
                 RadioSection(state, settings, actions)
+                RideDiagnosticsSection(settings, actions)
                 BatterySection(actions)
                 InfoSection(state, settings)
             }
@@ -135,6 +137,28 @@ private fun SignalingSection(state: EngineState, settings: IntercomSettings, act
             context.getSystemService(ClipboardManager::class.java).setPrimaryClip(clip)
             copied = true
         }) { Text(stringResource(if (copied) R.string.hybrid_room_copied else R.string.hybrid_room_token)) }
+    }
+}
+
+@Composable
+private fun RideDiagnosticsSection(settings: IntercomSettings, actions: ScreenActions) {
+    val invalid = settings.rideDiagnosticsUrl.isNotBlank() && RideDiagnostics.endpoint(settings.rideDiagnosticsUrl) == null
+    Section(stringResource(R.string.ride_diagnostics)) {
+        SwitchRow(stringResource(R.string.ride_diagnostics_allow), settings.rideDiagnosticsEnabled) { enabled ->
+            actions.update { it.copy(rideDiagnosticsEnabled = enabled) }
+        }
+        OutlinedTextField(
+            value = settings.rideDiagnosticsUrl,
+            onValueChange = { url -> actions.update { it.copy(rideDiagnosticsUrl = url.take(2048)) } },
+            label = { Text(stringResource(R.string.diagnostics_link)) },
+            supportingText = {
+                Text(stringResource(if (invalid) R.string.ride_diagnostics_invalid else R.string.ride_diagnostics_hint))
+            },
+            singleLine = true,
+            isError = invalid,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+            modifier = Modifier.fillMaxWidth(),
+        )
     }
 }
 
