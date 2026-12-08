@@ -55,15 +55,20 @@ private val LightColors = lightColorScheme(
 )
 
 @Composable
-fun MotoTheme(mode: ThemeMode, accentRgb: Int?, content: @Composable () -> Unit) {
-    val dark = when (mode) {
+fun MotoTheme(mode: ThemeMode, accentRgb: Int?, backgroundRgb: Int?, content: @Composable () -> Unit) {
+    val background = backgroundRgb?.let { it or 0xFF000000.toInt() }
+    val dark = background?.let { preferredInk(it) == Color.White.toArgb() } ?: when (mode) {
         ThemeMode.SYSTEM -> isSystemInDarkTheme()
         ThemeMode.LIGHT -> false
         ThemeMode.DARK -> true
     }
-    val colors = remember(dark, accentRgb) {
+    val colors = remember(dark, accentRgb, background) {
         val base = if (dark) DarkColors else LightColors
-        if (accentRgb == null) base else base.withAccent(accentRgb or 0xFF000000.toInt(), dark)
+        val surfaces = background?.let { base.withBackground(it) } ?: base
+        if (accentRgb == null && background == null) surfaces else {
+            val accent = accentRgb?.let { it or 0xFF000000.toInt() } ?: base.primary.toArgb()
+            surfaces.withAccent(accent, dark)
+        }
     }
     val view = LocalView.current
     // De borde a borde sin las API de color de barra (obsoletas): las barras son transparentes por el tema y aquí solo se
@@ -81,10 +86,44 @@ fun MotoTheme(mode: ThemeMode, accentRgb: Int?, content: @Composable () -> Unit)
     MaterialTheme(colorScheme = colors, content = content)
 }
 
+private fun preferredInk(color: Int): Int {
+    val black = Color.Black.toArgb()
+    val white = Color.White.toArgb()
+    return if (ColorUtils.calculateContrast(black, color) >= ColorUtils.calculateContrast(white, color)) black else white
+}
+
+private fun ColorScheme.withBackground(seed: Int): ColorScheme {
+    val ink = preferredInk(seed)
+    // Move derived surfaces away from the ink so foreground contrast never drops below the base.
+    val opposite = if (ink == Color.White.toArgb()) Color.Black.toArgb() else Color.White.toArgb()
+    fun surfaceAt(fraction: Float) = Color(ColorUtils.blendARGB(seed, opposite, fraction))
+    fun readable(color: Color) = Color((0..100).asSequence()
+        .map { ColorUtils.blendARGB(color.toArgb(), ink, it / 100f) }
+        .first { ColorUtils.calculateContrast(it, seed) >= 4.5 })
+    return copy(
+        background = Color(seed),
+        surface = Color(seed),
+        surfaceDim = surfaceAt(0.08f),
+        surfaceBright = surfaceAt(0.04f),
+        surfaceContainerLowest = Color(seed),
+        surfaceContainerLow = surfaceAt(0.06f),
+        surfaceContainer = surfaceAt(0.13f),
+        surfaceContainerHigh = surfaceAt(0.20f),
+        surfaceContainerHighest = surfaceAt(0.27f),
+        surfaceVariant = surfaceAt(0.22f),
+        onBackground = Color(ink),
+        onSurface = Color(ink),
+        onSurfaceVariant = readable(onSurfaceVariant),
+        outline = readable(outline),
+        outlineVariant = Color(ColorUtils.blendARGB(seed, ink, 0.25f)),
+        error = readable(error),
+    )
+}
+
 private fun ColorScheme.withAccent(seed: Int, dark: Boolean): ColorScheme {
     val black = Color.Black.toArgb()
     val white = Color.White.toArgb()
-    val backgrounds = listOf(background, surfaceContainerHighest, surfaceVariant).map { it.toArgb() }
+    val backgrounds = listOf(background, surfaceContainer, surfaceContainerHighest, surfaceVariant).map { it.toArgb() }
     val tone = (0..100).asSequence()
         .map { ColorUtils.blendARGB(seed, if (dark) white else black, it / 100f) }
         .first { candidate -> backgrounds.all { ColorUtils.calculateContrast(candidate, it) >= 4.5 } }

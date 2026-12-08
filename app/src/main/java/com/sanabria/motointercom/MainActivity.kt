@@ -86,7 +86,7 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch { intercom.helmetGone.collect { finishAndRemoveTask() } }
         setContent {
             val settings by vm.settings.collectAsStateWithLifecycle()
-            MotoTheme(settings.themeMode, settings.accentRgb) {
+            MotoTheme(settings.themeMode, settings.accentRgb, settings.backgroundRgb) {
                 val state by vm.state.collectAsStateWithLifecycle()
                 val helmets by vm.helmets.collectAsStateWithLifecycle()
                 val test by vm.helmetTester.state.collectAsStateWithLifecycle()

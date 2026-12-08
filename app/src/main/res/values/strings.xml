@@ -238,7 +238,7 @@
     <string name="theme_light">Light</string>
     <string name="theme_dark">Dark</string>
     <string name="theme_pick_accent">Accent colour</string>
-    <string name="theme_reset_accent">Use default colour</string>
+    <string name="theme_reset_accent">Reset accent</string>
     <string name="theme_accent_hex">Hex colour</string>
     <string name="theme_red">Red %1$d</string>
     <string name="theme_green">Green %1$d</string>
@@ -268,4 +268,8 @@
     <string name="hybrid_room_copied">Room token copied</string>
     <string name="diagnostics_show">Show connection details</string>
     <string name="diagnostics_hide">Hide connection details</string>
+    <string name="theme_pick_background">Background colour</string>
+    <string name="theme_reset_background">Reset background</string>
+    <string name="theme_wheel">Colour wheel</string>
+    <string name="theme_brightness">Brightness</string>
 </resources>

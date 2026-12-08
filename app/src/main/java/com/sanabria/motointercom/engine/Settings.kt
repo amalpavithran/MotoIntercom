@@ -61,6 +61,7 @@ data class IntercomSettings(
     val signalingUrl: String = "",
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val accentRgb: Int? = null,
+    val backgroundRgb: Int? = null,
     val audioMode: AudioMode = AudioMode.HELMET,
     val talkMode: TalkMode = TalkMode.OPEN,
     /** Niveles 0..1 de voz y multimedia; el maestro es el mayor de los dos (ver VolumeLink). */
@@ -174,6 +175,7 @@ class SettingsRepository(context: Context) {
             transport = enumOr(prefs.getString("transport", null), d.transport),
             themeMode = enumOr(prefs.getString("themeMode", null), d.themeMode),
             accentRgb = prefs.getInt("accentRgb", -1).takeIf { it in 0..0xFFFFFF },
+            backgroundRgb = prefs.getInt("backgroundRgb", -1).takeIf { it in 0..0xFFFFFF },
             voiceLevel = prefs.getFloat("voiceLevel", d.voiceLevel),
             mediaLevel = prefs.getFloat("mediaLevel", d.mediaLevel),
             vadSensitivity = prefs.getFloat("vadSensitivity", d.vadSensitivity),
@@ -221,6 +223,7 @@ class SettingsRepository(context: Context) {
         putString("transport", s.transport.name)
         putString("themeMode", s.themeMode.name)
         putInt("accentRgb", s.accentRgb ?: -1)
+        putInt("backgroundRgb", s.backgroundRgb ?: -1)
         putFloat("voiceLevel", s.voiceLevel)
         putFloat("mediaLevel", s.mediaLevel)
         putFloat("vadSensitivity", s.vadSensitivity)
