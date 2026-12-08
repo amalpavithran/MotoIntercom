@@ -86,6 +86,9 @@ fun MotoTheme(mode: ThemeMode, accentRgb: Int?, backgroundRgb: Int?, content: @C
     MaterialTheme(colorScheme = colors, content = content)
 }
 
+private fun blendOpaque(start: Int, end: Int, fraction: Float): Int =
+    ColorUtils.blendARGB(start, end, fraction) or 0xFF000000.toInt()
+
 private fun preferredInk(color: Int): Int {
     val black = Color.Black.toArgb()
     val white = Color.White.toArgb()
@@ -96,9 +99,9 @@ private fun ColorScheme.withBackground(seed: Int): ColorScheme {
     val ink = preferredInk(seed)
     // Move derived surfaces away from the ink so foreground contrast never drops below the base.
     val opposite = if (ink == Color.White.toArgb()) Color.Black.toArgb() else Color.White.toArgb()
-    fun surfaceAt(fraction: Float) = Color(ColorUtils.blendARGB(seed, opposite, fraction))
+    fun surfaceAt(fraction: Float) = Color(blendOpaque(seed, opposite, fraction))
     fun readable(color: Color) = Color((0..100).asSequence()
-        .map { ColorUtils.blendARGB(color.toArgb(), ink, it / 100f) }
+        .map { blendOpaque(color.toArgb(), ink, it / 100f) }
         .first { ColorUtils.calculateContrast(it, seed) >= 4.5 })
     return copy(
         background = Color(seed),
@@ -115,7 +118,7 @@ private fun ColorScheme.withBackground(seed: Int): ColorScheme {
         onSurface = Color(ink),
         onSurfaceVariant = readable(onSurfaceVariant),
         outline = readable(outline),
-        outlineVariant = Color(ColorUtils.blendARGB(seed, ink, 0.25f)),
+        outlineVariant = Color(blendOpaque(seed, ink, 0.25f)),
         error = readable(error),
     )
 }
@@ -125,10 +128,10 @@ private fun ColorScheme.withAccent(seed: Int, dark: Boolean): ColorScheme {
     val white = Color.White.toArgb()
     val backgrounds = listOf(background, surfaceContainer, surfaceContainerHighest, surfaceVariant).map { it.toArgb() }
     val tone = (0..100).asSequence()
-        .map { ColorUtils.blendARGB(seed, if (dark) white else black, it / 100f) }
+        .map { blendOpaque(seed, if (dark) white else black, it / 100f) }
         .first { candidate -> backgrounds.all { ColorUtils.calculateContrast(candidate, it) >= 4.5 } }
     val ink = if (ColorUtils.calculateContrast(black, tone) >= ColorUtils.calculateContrast(white, tone)) black else white
-    val container = ColorUtils.blendARGB(surface.toArgb(), tone, 0.18f)
+    val container = blendOpaque(surface.toArgb(), tone, 0.18f)
     val containerInk = if (ColorUtils.calculateContrast(black, container) >= ColorUtils.calculateContrast(white, container)) black else white
     return copy(
         primary = Color(tone),
