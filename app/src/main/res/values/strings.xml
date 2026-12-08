@@ -260,4 +260,12 @@
     <string name="hybrid_server">Signaling server HTTPS URL</string>
     <string name="hybrid_status">%1$d data links · %2$d Bluetooth links</string>
     <string name="hybrid_unavailable">Signaling unavailable</string>
+    <string name="status_session_active">Session active</string>
+    <string name="hybrid_setup_required">Add your signaling server URL to connect in Hybrid mode.</string>
+    <string name="hybrid_open_settings">Set up Hybrid</string>
+    <string name="hybrid_settings_hint">Use the same HTTPS URL on every rider’s phone.</string>
+    <string name="hybrid_invalid_url">Enter a valid HTTPS URL.</string>
+    <string name="hybrid_room_copied">Room token copied</string>
+    <string name="diagnostics_show">Show connection details</string>
+    <string name="diagnostics_hide">Hide connection details</string>
 </resources>

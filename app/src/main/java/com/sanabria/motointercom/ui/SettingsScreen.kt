@@ -1,8 +1,20 @@
 package com.sanabria.motointercom.ui
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.net.Uri
+import android.os.PersistableBundle
 import android.os.PowerManager
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.font.FontWeight
+import com.sanabria.motointercom.crypto.AndroidCrypto
+import com.sanabria.motointercom.internet.hybridRoomToken
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -54,29 +66,75 @@ fun SettingsScreen(
     back: () -> Unit,
 ) {
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-        Column(
-            Modifier
-                .fillMaxSize()
-                .safeDrawingPadding()
-                .verticalScroll(rememberScrollState())
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = back) {
-                    Icon(painterResource(R.drawable.ic_back), contentDescription = stringResource(R.string.action_back))
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+            Column(
+                Modifier
+                    .widthIn(max = 600.dp)
+                    .fillMaxSize()
+                    .safeDrawingPadding()
+                    .imePadding()
+                    .verticalScroll(rememberScrollState())
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = back) {
+                        Icon(painterResource(R.drawable.ic_back), contentDescription = stringResource(R.string.action_back))
+                    }
+                    Text(stringResource(R.string.settings_title), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
                 }
-                Text(stringResource(R.string.settings_title), style = MaterialTheme.typography.headlineSmall)
+                SignalingSection(state, settings, actions)
+                AppearanceSection(settings, actions)
+                IdentitySection(state, settings, actions)
+                GroupSection(state, settings, actions)
+                AudioSection(settings, actions)
+                HelmetSection(state, settings, helmets, actions, openHelmetTest)
+                RadioSection(state, settings, actions)
+                BatterySection(actions)
+                InfoSection(state, settings)
             }
-            AppearanceSection(settings, actions)
-            IdentitySection(state, settings, actions)
-            GroupSection(state, settings, actions)
-            AudioSection(settings, actions)
-            HelmetSection(state, settings, helmets, actions, openHelmetTest)
-            RadioSection(state, settings, actions)
-            BatterySection(actions)
-            InfoSection(state, settings)
         }
+    }
+}
+
+internal fun validSignalingUrl(value: String): Boolean {
+    val uri = Uri.parse(value.trim())
+    return uri.scheme == "https" && !uri.host.isNullOrBlank() && uri.userInfo == null &&
+        uri.query == null && uri.fragment == null && value.trim().none(Char::isWhitespace)
+}
+
+@Composable
+private fun SignalingSection(state: EngineState, settings: IntercomSettings, actions: ScreenActions) {
+    val context = LocalContext.current
+    var copied by rememberSaveable(settings.activeGroup) { mutableStateOf(false) }
+    val invalid = settings.signalingUrl.isNotBlank() && !validSignalingUrl(settings.signalingUrl)
+    Section(stringResource(R.string.transport_hybrid)) {
+        OutlinedTextField(
+            value = settings.signalingUrl,
+            onValueChange = { url -> actions.update { it.copy(signalingUrl = url.take(2048)) } },
+            label = { Text(stringResource(R.string.hybrid_server)) },
+            singleLine = true,
+            enabled = !state.running,
+            isError = invalid,
+            supportingText = {
+                Text(stringResource(when {
+                    invalid -> R.string.hybrid_invalid_url
+                    state.running -> R.string.group_locked_hint
+                    else -> R.string.hybrid_settings_hint
+                }))
+            },
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+            modifier = Modifier.fillMaxWidth(),
+        )
+        OutlinedButton(onClick = {
+            val token = hybridRoomToken(AndroidCrypto, settings.groupKey)
+            val clip = ClipData.newPlainText(context.getString(R.string.hybrid_room_token), token)
+            clip.description.extras = PersistableBundle().apply {
+                putBoolean("android.content.extra.IS_SENSITIVE", true)
+            }
+            context.getSystemService(ClipboardManager::class.java).setPrimaryClip(clip)
+            copied = true
+        }) { Text(stringResource(if (copied) R.string.hybrid_room_copied else R.string.hybrid_room_token)) }
     }
 }
 
@@ -175,6 +233,7 @@ private fun GroupSection(state: EngineState, settings: IntercomSettings, actions
 @Composable
 private fun AudioSection(settings: IntercomSettings, actions: ScreenActions) {
     Section(stringResource(R.string.section_audio)) {
+        Text(stringResource(R.string.volume_hint), style = MaterialTheme.typography.bodySmall)
         Choice(AudioMode.entries, settings.audioMode, { stringResource(audioModeLabel(it)) }) { m ->
             actions.update { it.copy(audioMode = m) }
         }

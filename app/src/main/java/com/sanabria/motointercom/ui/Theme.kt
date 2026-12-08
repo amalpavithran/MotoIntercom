@@ -19,6 +19,17 @@ import androidx.core.view.WindowCompat
 import com.sanabria.motointercom.engine.ThemeMode
 
 private val DarkColors = darkColorScheme(
+    background = Color(0xFF131516),
+    surface = Color(0xFF131516),
+    onBackground = Color(0xFFF1F2F2),
+    onSurface = Color(0xFFF1F2F2),
+    onSurfaceVariant = Color(0xFFC0C6C8),
+    surfaceVariant = Color(0xFF3A4042),
+    surfaceContainer = Color(0xFF202426),
+    surfaceContainerHighest = Color(0xFF303638),
+    secondaryContainer = Color(0xFF343B3D),
+    onSecondaryContainer = Color(0xFFE9EFF0),
+    outlineVariant = Color(0xFF41494C),
     primary = Color(0xFFFF9A2E),
     onPrimary = Color(0xFF2B1600),
     primaryContainer = Color(0xFF5C3300),
@@ -26,6 +37,17 @@ private val DarkColors = darkColorScheme(
 )
 
 private val LightColors = lightColorScheme(
+    background = Color(0xFFF8FAFA),
+    surface = Color(0xFFF8FAFA),
+    onBackground = Color(0xFF182022),
+    onSurface = Color(0xFF182022),
+    onSurfaceVariant = Color(0xFF485255),
+    surfaceVariant = Color(0xFFDCE4E5),
+    surfaceContainer = Color(0xFFEDF1F1),
+    surfaceContainerHighest = Color(0xFFE0E6E7),
+    secondaryContainer = Color(0xFFE1E8E9),
+    onSecondaryContainer = Color(0xFF273335),
+    outlineVariant = Color(0xFFCCD5D6),
     primary = Color(0xFFA35100),
     onPrimary = Color.White,
     primaryContainer = Color(0xFFFFDCBE),

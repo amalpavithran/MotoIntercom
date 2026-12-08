@@ -4,6 +4,22 @@ import android.view.KeyEvent
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Slider
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,17 +36,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
-import android.content.ClipData
-import android.content.ClipboardManager
-import androidx.compose.ui.platform.LocalContext
-import com.sanabria.motointercom.crypto.AndroidCrypto
-import com.sanabria.motointercom.internet.hybridRoomToken
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -41,6 +50,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -72,27 +83,40 @@ fun MainScreen(
 ) {
     val deviceId = remember(settings.nodeId) { Diagnostics.deviceId(settings.nodeId) }
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-        Column(
-            Modifier
-                .fillMaxSize()
-                .safeDrawingPadding()
-                .verticalScroll(rememberScrollState())
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(stringResource(R.string.app_name), style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
-                IconButton(onClick = openSettings) {
-                    Icon(painterResource(R.drawable.ic_settings), contentDescription = stringResource(R.string.action_settings))
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+            Column(
+                Modifier
+                    .widthIn(max = 600.dp)
+                    .fillMaxSize()
+                    .safeDrawingPadding()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 18.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(18.dp),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        stringResource(R.string.app_name),
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.weight(1f),
+                    )
+                    FilledTonalIconButton(onClick = openSettings) {
+                        Icon(painterResource(R.drawable.ic_settings), contentDescription = stringResource(R.string.action_settings))
+                    }
                 }
+                ConnectionSection(state, settings, permissionsDenied, actions, openSettings)
+                TalkSection(state, settings, actions)
+                VolumeSection(state, settings, actions)
+                helmetHint?.let { HelmetHintCard(it, actions) }
+                GroupSection(state)
+                HorizontalDivider()
+                var diagnosticsExpanded by rememberSaveable { mutableStateOf(false) }
+                TextButton(onClick = { diagnosticsExpanded = !diagnosticsExpanded }) {
+                    Text(stringResource(if (diagnosticsExpanded) R.string.diagnostics_hide else R.string.diagnostics_show))
+                }
+                if (diagnosticsExpanded) DiagnosticsSection(state, deviceId)
+                SendDiagnostics(deviceId)
             }
-            ConnectionSection(state, settings, permissionsDenied, actions)
-            helmetHint?.let { HelmetHintCard(it, actions) }
-            TalkSection(state, settings, actions)
-            VolumeSection(state, settings, actions)
-            GroupSection(state)
-            DiagnosticsSection(state, deviceId)
-            SendDiagnostics(deviceId)
         }
     }
 }
@@ -120,64 +144,108 @@ private fun HelmetHintCard(hint: IntercomViewModel.HelmetHint, actions: ScreenAc
 }
 
 @Composable
-private fun ConnectionSection(state: EngineState, settings: IntercomSettings, permissionsDenied: Boolean, actions: ScreenActions) {
-    Section(stringResource(R.string.section_connection)) {
-        Text(stringResource(R.string.identity_line, settings.name, settings.groupName), style = MaterialTheme.typography.bodyMedium)
-        // Con varios grupos guardados, se elige aquí con cuál conectar (la autoconexión usa siempre el de por defecto)
-        if (settings.groups.size > 1 && !state.running) {
-            Choice(settings.groups.map { it.keyText }, settings.activeGroup, { key ->
-                val g = settings.groups.first { it.keyText == key }
-                if (key == settings.defaultGroup) "★ " + g.name else g.name
-            }) { actions.activateGroup(it) }
-        }
-        if (state.running) {
-            Text(transportLabel(state.transport), style = MaterialTheme.typography.labelLarge)
-        } else {
-            Choice(VoiceTransport.entries, settings.transport, label = { transportLabel(it) }) { selected ->
-                actions.update { it.copy(transport = selected) }
+private fun ConnectionSection(
+    state: EngineState,
+    settings: IntercomSettings,
+    permissionsDenied: Boolean,
+    actions: ScreenActions,
+    openSettings: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val selected = if (state.running) state.transport else settings.transport
+    val needsServer = !state.running && selected == VoiceTransport.HYBRID &&
+        !validSignalingUrl(settings.signalingUrl)
+    Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp), color = colors.surfaceContainer) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(Modifier.weight(1f)) {
+                    Text(settings.groupName, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+                    Text(settings.name, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                }
+                Text(
+                    stringResource(if (state.running) R.string.status_session_active else R.string.status_stopped),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = if (state.running) colors.primary else colors.onSurfaceVariant,
+                )
+            }
+            if (settings.groups.size > 1 && !state.running) {
+                Choice(settings.groups, settings.active, { it.name }) { actions.activateGroup(it.keyText) }
+            }
+            if (state.running) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Icon(painterResource(transportIcon(selected)), contentDescription = null, modifier = Modifier.size(20.dp))
+                    Text(transportLabel(selected), style = MaterialTheme.typography.labelLarge)
+                }
+            } else {
+                IconChoices(VoiceTransport.entries, selected, { transportLabel(it) }, ::transportIcon) { mode ->
+                    actions.update { it.copy(transport = mode) }
+                }
+            }
+            if (needsServer) {
+                Text(stringResource(R.string.hybrid_setup_required), style = MaterialTheme.typography.bodySmall)
+            } else if (!state.running && selected == VoiceTransport.WIFI) {
+                Text(stringResource(R.string.wifi_hotspot_hint), style = MaterialTheme.typography.bodySmall)
+            }
+            Button(
+                onClick = when {
+                    state.running -> actions.stop
+                    needsServer -> openSettings
+                    else -> actions.start
+                },
+                modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
+                shape = RoundedCornerShape(12.dp),
+                colors = if (state.running) ButtonDefaults.buttonColors(
+                    containerColor = colors.errorContainer, contentColor = colors.onErrorContainer,
+                ) else ButtonDefaults.buttonColors(),
+            ) {
+                Text(stringResource(when {
+                    state.running -> R.string.action_stop
+                    needsServer -> R.string.hybrid_open_settings
+                    else -> R.string.action_start
+                }), style = MaterialTheme.typography.titleMedium)
+            }
+            if (state.running) Text(statusLine(state), style = MaterialTheme.typography.bodySmall)
+            problemText(state)?.let { Text(it, color = colors.error, style = MaterialTheme.typography.bodySmall) }
+            if (permissionsDenied) {
+                Text(stringResource(R.string.permissions_denied), color = colors.error, style = MaterialTheme.typography.bodySmall)
             }
         }
-        if (settings.transport == VoiceTransport.WIFI && !state.running) {
-            Text(stringResource(R.string.wifi_hotspot_hint), style = MaterialTheme.typography.bodySmall)
-        }
-        if (!state.running && settings.transport == VoiceTransport.HYBRID) {
-            val context = LocalContext.current
-            OutlinedTextField(
-                value = settings.signalingUrl,
-                onValueChange = { value -> actions.update { it.copy(signalingUrl = value) } },
-                label = { Text(stringResource(R.string.hybrid_server)) },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            OutlinedButton(onClick = {
-                val token = hybridRoomToken(AndroidCrypto, settings.groupKey)
-                val clip = ClipData.newPlainText(context.getString(R.string.hybrid_room_token), token)
-                clip.description.extras = android.os.PersistableBundle().apply {
-                    putBoolean("android.content.extra.IS_SENSITIVE", true)
+    }
+}
+
+@DrawableRes
+private fun transportIcon(transport: VoiceTransport) = when (transport) {
+    VoiceTransport.BLUETOOTH -> R.drawable.ic_bluetooth
+    VoiceTransport.WIFI -> R.drawable.ic_wifi
+    VoiceTransport.HYBRID -> R.drawable.ic_hybrid
+}
+
+@Composable
+private fun <T> IconChoices(
+    options: List<T>,
+    selected: T,
+    label: @Composable (T) -> String,
+    icon: (T) -> Int,
+    onSelect: (T) -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+        Row(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            for (option in options) {
+                val active = option == selected
+                val description = label(option)
+                Box(
+                    Modifier.weight(1f).height(48.dp).clip(RoundedCornerShape(12.dp))
+                        .background(if (active) colors.primaryContainer else colors.surfaceContainerHighest)
+                        .selectable(selected = active, role = Role.RadioButton, onClick = { onSelect(option) })
+                        .semantics { contentDescription = description },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(painterResource(icon(option)), null, tint = if (active) colors.onPrimaryContainer else colors.onSurfaceVariant)
                 }
-                context.getSystemService(ClipboardManager::class.java).setPrimaryClip(clip)
-            }) { Text(stringResource(R.string.hybrid_room_token)) }
+            }
         }
-        Button(
-            enabled = state.running || settings.transport != VoiceTransport.HYBRID ||
-                settings.signalingUrl.trim().startsWith("https://"),
-            onClick = if (state.running) actions.stop else actions.start,
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(56.dp),
-            colors = if (state.running) {
-                ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
-            } else {
-                ButtonDefaults.buttonColors()
-            },
-        ) {
-            Text(stringResource(if (state.running) R.string.action_stop else R.string.action_start))
-        }
-        Text(statusLine(state), style = MaterialTheme.typography.bodySmall)
-        problemText(state)?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
-        if (permissionsDenied) {
-            Text(stringResource(R.string.permissions_denied), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-        }
+        Text(label(selected), style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
     }
 }
 
@@ -244,8 +312,9 @@ private fun problemText(state: EngineState): String? {
 @Composable
 private fun TalkSection(state: EngineState, settings: IntercomSettings, actions: ScreenActions) {
     val talk = settings.talkMode
-    Section(stringResource(R.string.section_talk)) {
-        Choice(TalkMode.entries, talk, { stringResource(talkModeLabel(it)) }) { t ->
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(stringResource(R.string.section_talk), style = MaterialTheme.typography.titleMedium)
+        IconChoices(TalkMode.entries, talk, { stringResource(talkModeLabel(it)) }, ::talkIcon) { t ->
             actions.update { it.copy(talkMode = t) }
         }
         // Sin micro del casco solo se escucha: es lo que pasa con un casco clásico en música primero
@@ -273,6 +342,13 @@ private fun TalkSection(state: EngineState, settings: IntercomSettings, actions:
         }
         MicMeter(state)
     }
+}
+
+@DrawableRes
+private fun talkIcon(mode: TalkMode) = when (mode) {
+    TalkMode.OPEN -> R.drawable.ic_microphone
+    TalkMode.AUTO -> R.drawable.ic_waveform
+    TalkMode.MUTE -> R.drawable.ic_listen
 }
 
 @StringRes
@@ -307,11 +383,20 @@ private fun MicMeter(state: EngineState) {
 @Composable
 private fun VolumeSection(state: EngineState, settings: IntercomSettings, actions: ScreenActions) {
     val v = state.volumes
-    Section(stringResource(R.string.section_volume)) {
-        LabeledSlider(stringResource(R.string.volume_master, percent(v.master)), v.master, onChange = actions.masterVolume)
-        LabeledSlider(stringResource(R.string.volume_voices, percent(v.voice)), v.voice, onChange = actions.voiceVolume)
-        LabeledSlider(stringResource(R.string.volume_music, percent(v.media)), v.media, onChange = actions.mediaVolume)
-        Text(stringResource(R.string.volume_hint), style = MaterialTheme.typography.bodySmall)
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        HorizontalDivider()
+        Text(stringResource(R.string.section_volume), style = MaterialTheme.typography.titleMedium)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Box(Modifier.weight(1f)) {
+                VolumeFader(R.drawable.ic_volume, R.string.volume_master, v.master, actions.masterVolume)
+            }
+            Box(Modifier.weight(1f)) {
+                VolumeFader(R.drawable.ic_voice, R.string.volume_voices, v.voice, actions.voiceVolume)
+            }
+            Box(Modifier.weight(1f)) {
+                VolumeFader(R.drawable.ic_music, R.string.volume_music, v.media, actions.mediaVolume)
+            }
+        }
         if (settings.audioMode == AudioMode.MIX && settings.voiceOutput == VoiceOutput.MEDIA) {
             Text(stringResource(R.string.mix_voice_limit), style = MaterialTheme.typography.bodySmall)
         }
@@ -320,6 +405,33 @@ private fun VolumeSection(state: EngineState, settings: IntercomSettings, action
             MediaButton(R.drawable.ic_play_pause, R.string.media_play_pause) { actions.mediaKey(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE) }
             MediaButton(R.drawable.ic_skip_next, R.string.media_next) { actions.mediaKey(KeyEvent.KEYCODE_MEDIA_NEXT) }
         }
+    }
+}
+
+@Composable
+private fun VolumeFader(@DrawableRes icon: Int, @StringRes label: Int, value: Float, onChange: (Float) -> Unit) {
+    val description = stringResource(label, percent(value))
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainer).padding(vertical = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Slider(
+            value = value,
+            onValueChange = onChange,
+            modifier = Modifier.width(48.dp).height(108.dp)
+                .semantics { contentDescription = description }
+                .layout { measurable, constraints ->
+                    // Keep Material's slider gestures and semantics while laying out a vertical track.
+                    val width = constraints.maxWidth
+                    val height = constraints.maxHeight
+                    val slider = measurable.measure(Constraints.fixed(height, width))
+                    layout(width, height) {
+                        slider.placeWithLayer((width - height) / 2, (height - width) / 2) { rotationZ = -90f }
+                    }
+                },
+        )
+        Icon(painterResource(icon), contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 

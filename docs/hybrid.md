@@ -15,8 +15,8 @@ Pair each helmet to its rider's phone as usual.
 
 ## Set up signaling
 
-1. Select **Hybrid** with your Relay group active and tap **Copy signaling room
-   token**. Add that token to the signaling server's allowlist. It admits users
+1. With your Relay group active, open **Settings → Hybrid** and tap
+   **Copy signaling room token**. Add that token to the signaling server's allowlist. It admits users
    to the rendezvous room without giving the server the group's voice key.
 2. Run `scripts/hybrid_signaling.py` behind a public HTTPS reverse proxy.
    Configure `RELAY_ALLOWED_ROOMS` as a space-separated list of room tokens.
@@ -25,7 +25,8 @@ Pair each helmet to its rider's phone as usual.
 3. To enable Cloudflare TURN, add `RELAY_TURN_KEY_ID` and `RELAY_TURN_API_TOKEN`
    to the server's private environment. The service obtains expiring TURN
    credentials for admitted rooms. Keep the API token on the server.
-4. In each app, enter the same HTTPS signaling base URL and tap **Connect**.
+4. In each app, enter the same HTTPS signaling base URL in **Settings → Hybrid**.
+   Return to the main screen, select **Hybrid**, and tap **Connect**.
    Already connected Internet peers can keep talking during a signaling
    interruption. The mesh can still carry voice while internet links are
    down or being negotiated.
